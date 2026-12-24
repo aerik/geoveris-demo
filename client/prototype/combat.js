@@ -1,0 +1,229 @@
+/**
+ * Geoveris fight rules (prototype).
+ *
+ * A fight is a handful of rounds. Each round the creature shows what it is
+ * about to do (its intent), and the player picks one of three things:
+ *   strike: hit it; it then hits back
+ *   guard:  take much less from its hit, then hit back lightly. Guarding a
+ *           heavy blow leaves the creature open, and the hit back is a full one.
+ *   back:   leave the fight. It always works and costs one parting hit.
+ *
+ * Everything that happens follows from a seed and the list of choices made.
+ * There is no clock and nothing is rolled at the moment of play, so a fight
+ * can be replayed from { seed, levels, health, choices } and must come out the
+ * same. That is what would let a server check a fight it did not watch.
+ *
+ * This file has no drawing code. The page shows the fight; this says what happens.
+ *
+ * Portability: like worldgen.js, results use only 32-bit integer math plus
+ * + - * / and Math.floor.
+ *
+ * Needs worldgen.js loaded first. Works as a plain browser script (global
+ * Combat) and with Node require().
+ */
+(function (root) {
+'use strict';
+
+const WG = (typeof module !== 'undefined' && module.exports) ? require('./worldgen.js') : root.WorldGen;
+const hash = WG.hash;
+
+// ============================================================
+// CONSTANTS
+// Every number here is a first guess, to be tuned by playing.
+// ============================================================
+// The player, by level (levels start at 1)
+const PLAYER_HEALTH_BASE = 20, PLAYER_HEALTH_PER_LEVEL = 6;
+const PLAYER_STRIKE_BASE = 3, PLAYER_STRIKE_PER_LEVEL = 1.5;
+
+// A creature, by its level (0 to 15, see creaturegen.js)
+const CREATURE_HEALTH_BASE = 8, CREATURE_HEALTH_PER_LEVEL = 4;
+const CREATURE_DAMAGE_BASE = 2, CREATURE_DAMAGE_PER_LEVEL = 1.2;
+
+const HEAVY_CHANCE = 0.3;       // share of rounds in which the creature winds up a heavy blow
+const HEAVY_FACTOR = 2;         // a heavy blow does this many times the usual damage
+const GUARD_TAKES = 0.5;        // share of a usual hit that gets through a guard
+const GUARD_TAKES_HEAVY = 0.25; // share of a heavy blow that gets through a guard
+const GUARD_JAB = 0.3;          // share of a strike the player lands back after guarding a usual hit
+const GUARD_COUNTER = 1;        // and after guarding a heavy blow
+const PARTING_SHARE = 0.5;      // share of a usual hit taken when backing off
+const IGNORE_SHARE = 0.5;       // share of a usual hit taken for walking away from a creature that came to fight
+const SPREAD = 0.15;            // every hit varies this much either side of its usual size
+
+const XP_PER_CREATURE_LEVEL = 10;  // a win gives this times (creature level + 1)
+const XP_NEXT_PER_LEVEL = 40;      // going up a level takes this times the current level
+const BEYOND = 4;               // a creature this many levels above the player is called out as far beyond them
+
+// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 103)
+const S_FIGHT = 110, S_INTENT = 111, S_PLAYER = 112, S_CREATURE = 113, S_INTENT_LINE = 114;
+
+const CHOICES = ['strike', 'guard', 'back'];
+
+// What the player reads before each round, by intent. {n} is the creature's name.
+// A line must tell the two intents apart without the player having to learn it.
+const INTENT_LINES = {
+  attack: ['The {n} circles, looking for an opening.', 'The {n} comes at you.', 'The {n} presses in.'],
+  heavy: ['The {n} draws back for a heavy blow.', 'The {n} gathers itself for a heavy blow.',
+    'The {n} rears up for a heavy blow.'],
+};
+
+// ============================================================
+// STATS
+// ============================================================
+function playerStats(level) {
+  return {
+    health: PLAYER_HEALTH_BASE + PLAYER_HEALTH_PER_LEVEL * level,
+    strike: PLAYER_STRIKE_BASE + PLAYER_STRIKE_PER_LEVEL * level,
+  };
+}
+
+function creatureStats(level) {
+  return {
+    health: CREATURE_HEALTH_BASE + CREATURE_HEALTH_PER_LEVEL * level,
+    damage: CREATURE_DAMAGE_BASE + CREATURE_DAMAGE_PER_LEVEL * level,
+  };
+}
+
+// A hit of about `size`: a whole number, never less than 1
+function amount(size) {
+  return Math.max(1, Math.floor(size + 0.5));
+}
+
+// How much bigger or smaller than usual the hit in a given round is, for one side
+function spread(seed, round, channel) {
+  return 1 - SPREAD + 2 * SPREAD * hash(seed, round, channel);
+}
+
+function intentAt(seed, round) {
+  return hash(seed, round, S_INTENT) < HEAVY_CHANCE ? 'heavy' : 'attack';
+}
+
+// True if a creature of this level is far enough above the player to warn about
+function beyond(playerLevel, creatureLevel) {
+  return creatureLevel - playerLevel >= BEYOND;
+}
+
+// ============================================================
+// A FIGHT
+// ============================================================
+// The seed for a fight with a creature begun at a given second. `creatureSeed`
+// is the creature's own seed from creaturegen.js.
+function fightSeed(creatureSeed, second) {
+  return Math.floor(hash(creatureSeed, second, S_FIGHT) * 0x7fffffff);
+}
+
+// Begin a fight. playerHealth is what the player has left, a whole number.
+// Returns the state that step() moves on:
+//   { seed, round, player: { level, health, max, strike }, creature: { level, health, max, damage },
+//     intent: 'attack' | 'heavy' | null, over: null | 'won' | 'lost' | 'left', choices: [] }
+function start(seed, playerLevel, playerHealth, creatureLevel) {
+  const p = playerStats(playerLevel), c = creatureStats(creatureLevel);
+  return {
+    seed, round: 0,
+    player: { level: playerLevel, health: Math.max(1, Math.min(Math.floor(playerHealth), p.health)), max: p.health, strike: p.strike },
+    creature: { level: creatureLevel, health: c.health, max: c.health, damage: c.damage },
+    intent: intentAt(seed, 0),
+    over: null,
+    choices: [],
+  };
+}
+
+// Play one round. Changes `state` and returns what happened, in order, as a list of
+//   { by: 'player' | 'creature', kind, damage, guarded }
+// kind is 'strike', 'jab' or 'counter' for the player and 'attack', 'heavy' or
+// 'parting' for the creature. guarded is true for a creature's hit that the
+// player took on their guard.
+function step(state, choice) {
+  if (CHOICES.indexOf(choice) < 0) throw new Error('Unknown choice: ' + choice);
+  const events = [];
+  if (state.over) return events;
+  const p = state.player, c = state.creature;
+  const pv = spread(state.seed, state.round, S_PLAYER), cv = spread(state.seed, state.round, S_CREATURE);
+  const heavy = state.intent === 'heavy';
+
+  const playerHits = (kind, share) => {
+    const damage = Math.min(c.health, amount(p.strike * share * pv));
+    c.health -= damage;
+    events.push({ by: 'player', kind, damage, guarded: false });
+    if (c.health <= 0) state.over = 'won';
+  };
+  const creatureHits = (kind, share, guarded) => {
+    const damage = Math.min(p.health, amount(c.damage * share * cv));
+    p.health -= damage;
+    events.push({ by: 'creature', kind, damage, guarded });
+    if (p.health <= 0) state.over = 'lost';
+  };
+
+  if (choice === 'back') {
+    // Backing off always works: the parting hit never takes the last of the player's health
+    const damage = Math.min(p.health - 1, amount(c.damage * PARTING_SHARE * cv));
+    p.health -= damage;
+    events.push({ by: 'creature', kind: 'parting', damage, guarded: false });
+    state.over = 'left';
+  } else if (choice === 'strike') {
+    playerHits('strike', 1);
+    if (!state.over) creatureHits(heavy ? 'heavy' : 'attack', heavy ? HEAVY_FACTOR : 1, false);
+  } else {
+    creatureHits(heavy ? 'heavy' : 'attack', heavy ? HEAVY_FACTOR * GUARD_TAKES_HEAVY : GUARD_TAKES, true);
+    if (!state.over) playerHits(heavy ? 'counter' : 'jab', heavy ? GUARD_COUNTER : GUARD_JAB);
+  }
+
+  state.choices.push(choice);
+  state.round++;
+  state.intent = state.over ? null : intentAt(state.seed, state.round);
+  return events;
+}
+
+// The whole of a fight from its beginning and the choices made in it. Returns
+// the state it ends in. This is what a server would run to check a fight.
+function replay(seed, playerLevel, playerHealth, creatureLevel, choices) {
+  const state = start(seed, playerLevel, playerHealth, creatureLevel);
+  for (const choice of choices) {
+    if (state.over) break;
+    step(state, choice);
+  }
+  return state;
+}
+
+// The line shown before the coming round of a fight, for a creature with this name
+function intentLine(state, name) {
+  const list = INTENT_LINES[state.intent];
+  return list[Math.floor(hash(state.seed, state.round, S_INTENT_LINE) * list.length)].replace('{n}', name);
+}
+
+// What walking away from a creature that came to fight costs: one small hit,
+// which never takes the last of the player's health
+function ignoreHit(creatureLevel, playerHealth) {
+  return Math.max(0, Math.min(Math.floor(playerHealth) - 1, amount(creatureStats(creatureLevel).damage * IGNORE_SHARE)));
+}
+
+// ============================================================
+// EXPERIENCE
+// ============================================================
+function xpFor(creatureLevel) { return XP_PER_CREATURE_LEVEL * (creatureLevel + 1); }
+
+function xpToNext(level) { return XP_NEXT_PER_LEVEL * level; }
+
+// A player at `level` with `xp` toward the next one beats a creature.
+// Returns { level, xp, gained, levelsUp }.
+function award(level, xp, creatureLevel) {
+  const gained = xpFor(creatureLevel);
+  let levelsUp = 0;
+  xp += gained;
+  while (xp >= xpToNext(level)) {
+    xp -= xpToNext(level);
+    level++;
+    levelsUp++;
+  }
+  return { level, xp, gained, levelsUp };
+}
+
+const Combat = {
+  playerStats, creatureStats, beyond, fightSeed, start, step, replay, intentAt, intentLine, ignoreHit,
+  xpFor, xpToNext, award,
+  CHOICES, INTENT_LINES, HEAVY_CHANCE, BEYOND,
+};
+
+if (typeof module !== 'undefined' && module.exports) module.exports = Combat;
+else root.Combat = Combat;
+
+})(typeof self !== 'undefined' ? self : this);

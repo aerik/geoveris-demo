@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Geoveris - prototype demo</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #0b0b1c;
+  color: #dde;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { color: #fd5; font: bold 28px monospace; margin: 0 0 4px; }
+h2 { color: #aaf; font: bold 15px monospace; margin: 32px 0 8px; }
+p { margin: 8px 0; }
+.tag { color: #aaf; font: 13px monospace; }
+a { color: #fd5; }
+.play {
+  display: inline-block;
+  margin: 20px 0 4px;
+  padding: 12px 28px;
+  border: 2px solid #fd5;
+  color: #fd5;
+  font: bold 18px monospace;
+  text-decoration: none;
+}
+ul { margin: 8px 0; padding-left: 20px; }
+li { margin: 4px 0; }
+pre {
+  background: #14142a;
+  color: #bbc;
+  padding: 12px;
+  font: 12px/1.45 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Geoveris</h1>
+<div class="tag">prototype demo</div>
+
+<p>A fantasy world laid over the real one. Your character goes where you go:
+walk down a real street and it walks with you, past creatures, villages and
+caves that every player finds in the same place.</p>
+
+<a class="play" href="client/prototype/index.html">Play</a>
+
+<h2>Good to know</h2>
+<ul>
+<li>It is made for a phone, outdoors. The page asks for your location. Your
+position is not sent anywhere; the page only downloads the map data for the
+one-degree squares around you.</li>
+<li>The map data covers the contiguous United States only. Anywhere else you
+will see open sea.</li>
+<li>If you refuse the location request, or have no GPS, you start at a test
+spot in San Jose, California.</li>
+<li>Drag anywhere to walk the character up to 100 meters from where you stand.
+On a computer, use the arrow keys or W A S D.</li>
+<li>Tap a creature that has a ring at its feet to meet it. Some will talk,
+some will fight, some want nothing to do with you.</li>
+<li>Health comes back by really walking, and all at once in a village you
+have found.</li>
+<li>Everything you do is kept in this browser on this device. There is no
+account and no server.</li>
+<li>This is an early prototype. Things are unfinished and will change.</li>
+</ul>
+
+<h2>Credits</h2>
+<p>The art and the map data come from the people and projects below.</p>
+<pre id="credits">Loading the credits...</pre>
+</main>
+<script>
+'use strict';
+// The credits are kept in one file, CREDITS.md, and shown here as they are
+fetch('CREDITS.md')
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+  .then(text => { document.getElementById('credits').textContent = text; })
+  .catch(() => { document.getElementById('credits').textContent = 'The credits could not be loaded. They are in the file CREDITS.md.'; });
+</script>
+</body>
+</html>

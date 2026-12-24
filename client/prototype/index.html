@@ -1,0 +1,2016 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Geoveris</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #000; overflow: hidden; touch-action: none; }
+canvas {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+#debug {
+  position: fixed;
+  top: 4px;
+  left: 4px;
+  color: #aaf;
+  font: 10px monospace;
+  background: rgba(0,0,20,0.7);
+  padding: 4px 8px;
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 10;
+  line-height: 1.4;
+}
+#about {
+  position: fixed;
+  top: 50px;
+  right: 4px;
+  color: #aaf;
+  font: 10px monospace;
+  background: rgba(0,0,20,0.7);
+  padding: 3px 8px;
+  border-radius: 4px;
+  text-decoration: none;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="debug"></div>
+<a id="about" href="../../index.html">about / credits</a>
+<script src="worldgen.js"></script>
+<script src="creaturegen.js"></script>
+<script src="combat.js"></script>
+<script>
+'use strict';
+
+// ============================================================
+// CONFIG
+// ============================================================
+const GEO_SCALE = 96000;        // game tiles per degree (~1m per tile)
+const GRID = 240;                // cells per degree in .bin files
+const HEADER = 12;               // .bin header size
+const SCALE = 3;                 // pixel scale factor
+const TILE_PX = 16;              // base tile sprite size
+const PX_PER_TILE = TILE_PX * SCALE;  // screen pixels per game tile
+const CHAR_W = 24, CHAR_H = 32; // character sprite frame size
+const MOVE_SPEED = 2.5;         // tiles per second
+const MOVE_RADIUS = 100;        // tiles the joystick can take the character from the GPS position (a tile is about a meter)
+const SHADE_COLOR = 'rgba(0, 0, 20, 0.45)';  // laid over everything further out than that, which the character cannot reach
+const FOLLOW_START = 1.5;       // tiles from the GPS target before the character starts walking to it
+const FOLLOW_STOP = 0.1;        // tiles from the GPS target at which it stops
+const FOLLOW_SECS = 1;          // follow speed = gap / this, so the character trails by about this long
+const FOLLOW_MIN_SPEED = 0.5;   // tiles per second; finishes the last stretch instead of creeping forever
+const TELEPORT_DIST = 150;      // tiles; beyond this the character snaps instead of walking
+const GPS_WINDOW_MS = 8000;     // fixes older than this drop out of the average
+const GPS_MAX_FIXES = 6;        // most fixes kept in the average
+const GPS_HALF_LIFE_MS = 1500;  // a fix this old counts half as much as a fresh one
+const GPS_MIN_ACC = 3;          // meters; floor so one overconfident fix cannot dominate
+const GPS_DEFAULT_ACC = 50;     // meters; used when a fix reports no accuracy
+const GPS_STILL_SPEED = 0.3;    // meters per second; a device-reported speed below this counts as standing still
+const M_PER_DEG_LAT = 111320;   // meters per degree of latitude
+const GPS_STEP_SAMPLES = 10;    // raw fix-to-fix steps kept for the debug average
+const SITE_SCAN_MS = 500;       // how often the list of nearby sites is refreshed
+const SITE_SCAN_RANGE = 5;      // site grid squares searched each way (about 1 km)
+const BANNER_MS = 5000;         // how long the "discovered" banner stays up
+const DISCOVER_INSET = 1;       // tiles; a site's center must be this far inside the left, right and bottom of the view to count as seen
+const DISCOVER_TOP_INSET = 2;   // tiles; more room at the top, because the site's name is drawn above its center
+const DISCOVER_MAX_DIST = 12;   // tiles; never discovered from further than this, however large the screen
+const COMPASS_H = 56;           // screen pixels; height of the compass panel
+const COMPASS_MARGIN = 12;      // screen pixels; gap between the compass panel and the bottom of the screen
+const SCREEN_BTN = 40;          // screen pixels; drawn size of the fullscreen button at the right end of the compass panel
+const SCREEN_BTN_TAP = 56;      // screen pixels; width of the strip of the panel that counts as a tap on it
+const DISCOVERED_KEY = 'geoveris.discovered';  // localStorage key for discovered site ids
+const ANIM_MS = 180;            // ms per walk frame
+const BOB_MS = 400;             // ms per frame for creatures that only have two
+const CREATURE_SCAN_MS = 500;   // how often the list of nearby creatures is refreshed
+const CREATURE_MARGIN = 10;     // tiles beyond the screen edge to look for creatures, so they can wander in
+const SPRITE_PATH = '../sprites/';
+const GEODATA_PATH = '../../data/geodata/v1/';  // relative, so the page also works when the site is served from a subfolder
+const OFFLINE = true;           // true while the game runs without a server, which for now is always
+const OFFLINE_MAX_LEVEL = 10;   // offline, creatures above this level are drawn faded and cannot be met
+const FADED_ALPHA = 0.4;        // how solid an out-of-reach creature is drawn
+const MEET_REACH = 6;           // tiles; how close the character must be to a creature to meet it
+const MEET_LEAVE = 9;           // tiles; a meeting ends when the two are further apart than this
+const MEET_H = 140;             // screen pixels; height of the meeting panel
+const MEET_BTN_W = 60;          // screen pixels; size of the buttons in the meeting panel
+const MEET_BTN_H = 30;
+const MEET_GAP = 8;             // screen pixels; gap between the meeting panel and the compass panel
+const MET_KEY = 'geoveris.met'; // localStorage key for the kinds of creature the player has met
+const LEAD_KEY = 'geoveris.lead';  // localStorage key for the id of the site the player was last told about
+const DIR_WORDS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const HINT_MS = 2500;           // how long a short hint such as "too far away" stays up
+const TAP_MS = 400;             // a touch shorter than this that hardly moves is a tap, not the joystick
+const TAP_SLOP = 10;            // screen pixels a tap may drift
+const TAP_MIN = 56;             // screen pixels; smallest tap target around a creature
+
+// Fighting. The rules and their numbers are in combat.js; these are the page's side of it.
+const FIGHT_H = 196;            // screen pixels; height of the meeting panel during a fight
+const FIGHT_BTN_H = 34;         // screen pixels; height of the three buttons along its bottom
+const CHALLENGE_DIST = 2;       // tiles; an aggressive creature this close opens the meeting panel itself
+const PASS_MS = 300000;         // how long a creature leaves the player alone after being walked away from, backed off from or lost to
+const DEFEAT_MS = 3600000;      // how long a beaten creature stays gone, on this device
+const HEAL_FULL_M = 150;        // real meters of walking that bring health from nothing to full
+const HEAL_STEP_M = 10;         // meters; walking is counted in stretches this long, so GPS wobble on the spot heals nothing
+const HEAL_MAX_SPEED = 4;       // meters per second; a stretch covered faster than this (a GPS jump, a car) is not counted
+const REVIVE_SHARE = 0.3;       // share of full health a knocked-out player must walk back before fighting again
+const PLAYER_KEY = 'geoveris.player';      // localStorage key for the player's level, experience and health
+const DEFEATED_KEY = 'geoveris.defeated';  // localStorage key for beaten creatures and when each comes back
+const LUNGE_MS = 280;           // how long an attacker takes to dart at its target and back
+const LUNGE_TILES = 0.5;        // how far it darts
+const BLOW_GAP_MS = 120;        // pause between one blow and the next in a round
+const FLASH_MS = 220;           // how long whoever is hit shows white
+const FLASH_COLOR = 'rgba(255, 255, 255, 0.8)';
+const OUT_ALPHA = 0.5;          // how solid the character is drawn while knocked out
+const NUMBER_MS = 800;          // how long the amount of a hit floats above whoever took it
+const NUMBER_RISE = 26;         // screen pixels it rises in that time
+const ARM_CUT = 22;             // of a 32-row walk frame: rows above this are the upper body, used to build attack frames
+const FEET_TOP = 26;            // of a 32-row walk frame: rows from here down are the feet, which show where the legs are
+const HUD_W = 100;              // screen pixels; width of the player's level and health box
+const WARN_COLOR = '#f96';      // text that warns: a heavy blow coming, a creature far beyond the player
+const HEALTH_COLOR = '#5c5', HURT_COLOR = '#e55', XP_COLOR = '#fd5', BAR_BACK = 'rgba(170, 170, 255, 0.2)';
+
+// Fallback GPS coords (San Jose, CA)
+const FALLBACK_LAT = 37.264838;
+const FALLBACK_LON = -121.913393;
+
+// Terrain type names
+const TERRAIN_NAMES = [
+  'Deep Ocean','Shallow Water','Tidal Flat','Flatlands','Plains','High Plains',
+  'Plateau','Rolling Hills','Foothills','Rugged Lowlands','Mountain Valleys',
+  'Rugged Mountains','Alpine Meadow','Alpine Slopes','Extreme Peaks','Impassable'
+];
+
+// ============================================================
+// TERRAIN TILE MAPPING - Kenney Roguelike/RPG sheet (tiles/Kenney.png, CC0)
+// The sheet holds 16x16 tiles with a 1px gap between them, so the stride is 17px.
+// K(col, row) is the tile in that column and row: which sheet, and where in it.
+// Browse the sheet and read off columns and rows with tileviewer.html.
+// ============================================================
+const KENNEY_STRIDE = 17;
+const K = (col, row) => ({ sheet: 'kenney', sx: col * KENNEY_STRIDE, sy: row * KENNEY_STRIDE });
+// Snow tiles (tiles/Snow.png): the Kenney sand set recolored by
+// tools/make_snow_tiles.py, in a small sheet with the same 17px stride.
+const SNOW = (col, row) => ({ sheet: 'snow', sx: col * KENNEY_STRIDE, sy: row * KENNEY_STRIDE });
+// A sprite two tiles tall, top tile at (col, row). The bottom tile is drawn on
+// the terrain tile and the top tile overlaps the tile to the north of it.
+const KTALL = (col, row) => ({ ...K(col, row + 1), top: K(col, row) });
+
+// worldgen.js decides what each tile is; the tables below say which sprites show it.
+
+// Plain ground per family. Every tile here is fully opaque with no border, and
+// the tiles within a family share one base color, so they can be mixed freely.
+const FILL_SPRITES = {
+  deep:   [K(16, 26)],                      // flat teal
+  water:  [K(0, 0), K(1, 0), K(3, 1)],      // light blue with sparkles
+  snow:   [SNOW(0, 2), SNOW(1, 2), SNOW(3, 1)],
+  grass:  [K(5, 0), K(5, 1)],               // bright grass
+  sand:   [K(8, 0), K(8, 1), K(8, 22)],
+  dirt:   [K(6, 0), K(6, 1), K(8, 10)],
+  meadow: [K(3, 16)],                       // darker, rougher grass
+  stone:  [K(7, 0), K(7, 1), K(8, 16)],
+};
+
+// Edge art for the families that have it: [col, row] of the top-left tile of the
+// 3x3 patch, and of the 2x2 set of inner corners. All the sets are laid out alike.
+// `tile` is the sheet they are in, K if not given.
+const EDGE_ART = {
+  sand:   { patch: [7, 21], inner: [5, 21] },
+  dirt:   { patch: [7, 9],  inner: [5, 9] },
+  meadow: { patch: [2, 15], inner: [0, 15] },
+  stone:  { patch: [7, 15], inner: [5, 15] },
+  snow:   { patch: [2, 0],  inner: [0, 0], tile: SNOW },
+};
+
+// Decorations. All have transparent backgrounds except rubble, grassStones and
+// waterRocks, which are full tiles for one ground family only.
+const DECOR_SPRITES = {
+  roundTrees:      [KTALL(13, 10), KTALL(15, 10), K(13, 9), K(15, 9)],
+  darkRoundTrees:  [KTALL(15, 10), KTALL(15, 10), K(15, 9)],
+  pines:           [KTALL(16, 10), KTALL(18, 10), K(16, 9), K(18, 9)],
+  darkPines:       [KTALL(18, 10), KTALL(18, 10), K(18, 9)],
+  deadTrees:       [KTALL(27, 9), K(27, 11)],
+  bushes:          [K(19, 9), K(21, 9), K(25, 9), K(24, 9)],
+  darkBushes:      [K(21, 9)],
+  plants:          [K(22, 10), K(22, 11), K(28, 10), K(28, 11)],
+  flowers:         [K(28, 9), K(29, 9), K(30, 9)],
+  scrub:           [K(22, 9), K(26, 9), K(22, 11)],          // cactus and dry sprouts
+  brownRocks:      [K(54, 19), K(55, 19), K(56, 19)],
+  mossyBrownRocks: [K(54, 20), K(55, 20), K(56, 20)],
+  grayRocks:       [K(54, 21), K(55, 21), K(56, 21)],
+  mossyGrayRocks:  [K(54, 22), K(55, 22), K(56, 22)],
+  rubble:          [K(9, 0)],
+  grassStones:     [K(9, 1)],
+  waterRocks:      [K(54, 24), K(55, 24), K(56, 24)],
+  // Site structures. A tent is four tiles; the cave mouth is two.
+  signpost:        [K(19, 0)],
+  tentGreenNW:     [K(46, 10)],
+  tentGreenNE:     [K(47, 10)],
+  tentGreenSW:     [K(46, 11)],
+  tentGreenSE:     [K(47, 11)],
+  tentCreamNW:     [K(48, 10)],
+  tentCreamNE:     [K(49, 10)],
+  tentCreamSW:     [K(48, 11)],
+  tentCreamSE:     [K(49, 11)],
+  caveLeft:        [K(32, 8)],
+  caveRight:       [K(33, 8)],
+};
+
+// The same tables as arrays, indexed the way worldgen.js numbers things
+const FILL = WorldGen.FAMILIES.map(name => FILL_SPRITES[name]);
+const EDGE = WorldGen.FAMILIES.map(name => {
+  const art = EDGE_ART[name];
+  if (!art) return null;
+  const [pc, pr] = art.patch, [ic, ir] = art.inner;
+  const tile = art.tile || K;
+  const out = [];
+  for (let e = 0; e < 9; e++) out[e] = tile(pc + e % 3, pr + Math.floor(e / 3));
+  out[WorldGen.EDGE_HOLE_SE] = tile(ic, ir);
+  out[WorldGen.EDGE_HOLE_SW] = tile(ic + 1, ir);
+  out[WorldGen.EDGE_HOLE_NE] = tile(ic, ir + 1);
+  out[WorldGen.EDGE_HOLE_NW] = tile(ic + 1, ir + 1);
+  return out;
+});
+const DECOR = WorldGen.DECOR_KEYS.map(name => DECOR_SPRITES[name] || null);
+
+// ============================================================
+// GEODATA CLIENT — loads .bin tiles, looks up cells
+// ============================================================
+const binCache = {};
+const binLoading = new Set();
+const binFailed = new Set();
+const fetchQueue = [];
+let activeFetches = 0;
+const MAX_FETCHES = 6;
+
+function tileName(lat, lon) {
+  const ns = lat >= 0 ? 'N' : 'S';
+  const ew = lon >= 0 ? 'E' : 'W';
+  return `${ns}${String(Math.abs(lat)).padStart(2,'0')}${ew}${String(Math.abs(lon)).padStart(3,'0')}`;
+}
+
+function processQueue() {
+  while (activeFetches < MAX_FETCHES && fetchQueue.length > 0) {
+    const name = fetchQueue.shift();
+    if (binCache[name] || binFailed.has(name)) { binLoading.delete(name); continue; }
+    activeFetches++;
+    fetch(`${GEODATA_PATH}${name}.bin`)
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(buf => { binCache[name] = new Uint8Array(buf); })
+      .catch(() => { binFailed.add(name); })
+      .finally(() => { activeFetches--; binLoading.delete(name); processQueue(); });
+  }
+}
+
+function loadBin(name) {
+  if (binCache[name] || binLoading.has(name) || binFailed.has(name)) return;
+  binLoading.add(name);
+  fetchQueue.push(name);
+  processQueue();
+}
+
+function lookupWorld(worldX, worldY) {
+  const lon = worldX / GEO_SCALE;
+  const lat = worldY / GEO_SCALE;
+  const tLat = Math.floor(lat);
+  const tLon = Math.floor(lon);
+  const name = tileName(tLat, tLon);
+  loadBin(name);
+  const data = binCache[name];
+  // pending: still loading. A tile file that does not exist is open ocean, not pending.
+  if (!data) return { pop: 0, ter: 0, pending: !binFailed.has(name) };
+  const row = Math.min(GRID - 1, Math.max(0, Math.floor((lat - tLat) * GRID)));
+  const col = Math.min(GRID - 1, Math.max(0, Math.floor((lon - tLon) * GRID)));
+  const byte = data[HEADER + row * GRID + col];
+  return { pop: (byte >> 4) & 0x0F, ter: byte & 0x0F, pending: false };
+}
+
+// The generated world. It reads geodata through lookupWorld.
+const world = WorldGen.create((wx, wy) => lookupWorld(wx, wy));
+const creatures = CreatureGen.create(world);
+
+// ============================================================
+// IMAGE LOADING
+// ============================================================
+const images = {};
+function loadImg(name, src) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => { images[name] = img; resolve(); };
+    img.onerror = () => resolve();
+    img.src = src;
+  });
+}
+
+// ============================================================
+// CREATURE SPRITES
+// creaturegen.js says what is where; sprites/creatures.json says which image
+// shows each one. Images load the first time a creature comes near.
+// ============================================================
+let creatureArt = null;   // { byId, groups, formats } from creatures.json, or null until it loads
+const creatureImages = {};  // file -> Image, or null while it is loading
+
+async function loadCreatureArt() {
+  try {
+    const manifest = await (await fetch(SPRITE_PATH + 'creatures.json')).json();
+    const byId = {}, groups = {};
+    for (const c of manifest.creatures) byId[c.id] = c;
+    for (const p of manifest.people) (groups[p.group] = groups[p.group] || []).push(p);
+    creatureArt = { byId, groups, formats: manifest.formats };
+    // Catch a spawn table that names art the manifest does not have
+    const missing = CreatureGen.ALL_ART.filter(a => a.startsWith('group:') ? !groups[a.slice(6)] : !byId[a]);
+    if (missing.length) console.warn('Creature art missing from creatures.json:', missing.join(', '));
+  } catch (e) {
+    console.warn('Could not load creatures.json; no creatures will be drawn', e);
+  }
+}
+
+// The manifest entry for a creature, or null. A 'group:' art picks one person from the group.
+function artFor(c) {
+  if (!creatureArt) return null;
+  if (c.art.startsWith('group:')) {
+    const members = creatureArt.groups[c.art.slice(6)];
+    return members ? members[c.variant % members.length] : null;
+  }
+  return creatureArt.byId[c.art] || null;
+}
+
+// The image for a manifest entry, or null if it has not arrived yet
+function creatureImage(entry) {
+  const have = creatureImages[entry.file];
+  if (have !== undefined) return have;
+  creatureImages[entry.file] = null;
+  const img = new Image();
+  img.onload = () => { creatureImages[entry.file] = img; };
+  img.src = SPRITE_PATH + entry.file;
+  return null;
+}
+
+// ============================================================
+// GAME STATE
+// ============================================================
+let gpsAnchor = null;     // { x, y } world coords - smoothed GPS position
+let gpsFixes = [];        // recent fixes { x, y, acc, t } that feed the average
+let gpsAccuracy = null;   // meters, from the latest fix
+let gpsSpeed = null;      // meters per second as reported by the device, or null if it gives none
+let gpsHolding = false;   // true while gpsAnchor is held in place because the player is standing still
+let gpsLastRaw = null;    // previous raw fix { lat, lon, t }
+let gpsStep = null;       // { m, secs } between the last two raw fixes
+let gpsSteps = [];        // recent raw step distances in meters, for the debug average
+let usingFallback = false; // true while positioned at the test location
+let leashOffset = { x: 0, y: 0 }; // joystick offset from gpsAnchor, in tiles
+let following = false;    // true while walking to catch up with the GPS target
+
+// Sites
+let nearbySites = [];     // sites within SITE_SCAN_RANGE, refreshed every SITE_SCAN_MS
+let targetSite = null;    // the site the compass points to: { site, north, east, dist, lead } in meters
+let leadId = loadLead();  // id of the undiscovered site somebody told the player about, or null
+let lead = null;          // that site, once its geodata has loaded
+let lastSiteScan = 0;
+let discovered = loadSet(DISCOVERED_KEY);  // ids of sites the player has seen on screen
+let banner = null;        // { text, until }
+
+// Creatures
+let nearbyCreatures = []; // creatures whose home is on or near the screen, refreshed every CREATURE_SCAN_MS
+let lastCreatureScan = 0;
+let creatureViews = [];   // one per nearby creature, remade every frame: { c, pos, out } - where it is now and whether it is out of reach
+const creatureMemory = new Map();  // creature id -> what creatures.react keeps between frames
+let meeting = null;       // the creature the player is dealing with; see meet() for what it holds
+let met = loadSet(MET_KEY);  // names of the kinds of creature the player has met
+
+// Fighting
+let player = loadPlayer();      // { level, xp, health, out }; out is true while knocked out
+let defeated = loadDefeated();  // creature id -> time (ms since 1970) until which it stays gone
+const passed = new Map();       // creature id -> time (ms since 1970) until which it leaves the player alone
+let healFrom = null;            // { x, y, t }: where and when the stretch of walking now being measured began
+let effects = [];               // what is being shown of a fight: { kind: 'lunge' | 'flash' | 'number', who, start, end, ... }
+let pending = [];               // things to do at a set moment: { at, fn }, soonest first
+let blowsEnd = 0;               // performance.now() time at which the blows now being shown are over
+let blowCount = 0;              // blows shown so far, so that an attacker uses each arm in turn
+
+let charPos = null;        // { x, y } world coords
+let cameraPos = null;      // { x, y } world coords
+let charDir = 0;           // Spritesheet rows: 0=up(N), 1=right(E), 2=down(S), 3=left(W)
+let charFrame = 1;
+let charMoving = false;
+let lastFrameTime = 0;
+let animTimer = 0;
+
+// Input
+const keys = {};
+let touchOrigin = null;
+let touchVec = { x: 0, y: 0 };
+let buttonTouch = false;  // true while a touch that began on the fullscreen button is down
+let tapStart = null;      // { x, y, t } of a touch that may still turn out to be a tap
+
+// Fullscreen and keeping the screen on
+let stayAwake = false;    // true while the fullscreen button's mode is on
+let wakeLock = null;      // the browser's wake lock while the screen is being kept on
+let wakeLockBusy = false; // true while a wake lock request is waiting for an answer
+
+// Canvas
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const debugEl = document.getElementById('debug');
+
+// ============================================================
+// GPS
+// ============================================================
+function gpsToWorld(lat, lon) {
+  return { x: lon * GEO_SCALE, y: lat * GEO_SCALE };
+}
+
+function preloadAround(lat, lon) {
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++)
+      loadBin(tileName(Math.floor(lat) + dy, Math.floor(lon) + dx));
+}
+
+// Fold a new fix into gpsAnchor: an average of recent fixes weighted by
+// 1/accuracy^2, so a precise fix counts for much more than a vague one,
+// and by age, so the average does not trail far behind a walking player.
+function onGpsFix(lat, lon, accuracy, speed) {
+  const w = gpsToWorld(lat, lon);
+  const now = Date.now();
+
+  // The speed the device reports (used below to detect standing still), and for
+  // the debug box how far this raw, unsmoothed fix is from the previous one in real meters
+  gpsSpeed = (typeof speed === 'number' && isFinite(speed) && speed >= 0) ? speed : null;
+  if (gpsLastRaw) {
+    const mNorth = (lat - gpsLastRaw.lat) * M_PER_DEG_LAT;
+    const mEast = (lon - gpsLastRaw.lon) * M_PER_DEG_LAT * Math.cos(lat * Math.PI / 180);
+    gpsStep = { m: Math.hypot(mNorth, mEast), secs: (now - gpsLastRaw.t) / 1000 };
+    gpsSteps.push(gpsStep.m);
+    if (gpsSteps.length > GPS_STEP_SAMPLES) gpsSteps.shift();
+  }
+  gpsLastRaw = { lat, lon, t: now };
+  const acc = Math.max(accuracy > 0 ? accuracy : GPS_DEFAULT_ACC, GPS_MIN_ACC);
+
+  // A big jump is a new place, not noise - do not average across it
+  if (gpsAnchor && Math.hypot(w.x - gpsAnchor.x, w.y - gpsAnchor.y) > TELEPORT_DIST) {
+    gpsFixes = [];
+  }
+
+  gpsFixes.push({ x: w.x, y: w.y, acc, t: now });
+  gpsFixes = gpsFixes.filter(f => now - f.t <= GPS_WINDOW_MS).slice(-GPS_MAX_FIXES);
+
+  let sumW = 0, sumX = 0, sumY = 0;
+  for (const f of gpsFixes) {
+    const wgt = Math.pow(0.5, (now - f.t) / GPS_HALF_LIFE_MS) / (f.acc * f.acc);
+    sumW += wgt;
+    sumX += f.x * wgt;
+    sumY += f.y * wgt;
+  }
+
+  const firstRealFix = !gpsAnchor || usingFallback;
+
+  // Standing still: the device reports near-zero speed and this fix is within
+  // its own accuracy of where the anchor already is. Leave the anchor alone so
+  // slow GPS drift does not walk the character around. A fix further away than
+  // its accuracy breaks the hold, in case the speed reading is wrong. Fixes with
+  // no speed never hold.
+  gpsHolding = false;
+  if (!firstRealFix && gpsSpeed !== null && gpsSpeed < GPS_STILL_SPEED) {
+    const mNorth = (lat - gpsAnchor.y / GEO_SCALE) * M_PER_DEG_LAT;
+    const mEast = (lon - gpsAnchor.x / GEO_SCALE) * M_PER_DEG_LAT * Math.cos(lat * Math.PI / 180);
+    gpsHolding = Math.hypot(mNorth, mEast) <= acc;
+  }
+  if (!gpsHolding) gpsAnchor = { x: sumX / sumW, y: sumY / sumW };
+  gpsAccuracy = acc;
+  usingFallback = false;
+  creditWalking(now, firstRealFix);
+
+  if (!charPos) {
+    charPos = { ...gpsAnchor };
+    cameraPos = { ...gpsAnchor };
+  }
+  if (firstRealFix) preloadAround(lat, lon);
+}
+
+// Text for the GPS lines of the debug box
+function gpsDebugText() {
+  if (usingFallback || gpsAccuracy === null) return 'GPS: none, test location';
+  const speedText = gpsSpeed === null ? 'n/a' : gpsSpeed.toFixed(1) + ' m/s' + (gpsHolding ? ' still' : '');
+  let stepText = 'n/a';
+  if (gpsStep) {
+    const avg = gpsSteps.reduce((a, b) => a + b, 0) / gpsSteps.length;
+    stepText = gpsStep.m.toFixed(1) + ' m / ' + gpsStep.secs.toFixed(1) + ' s (avg ' + avg.toFixed(1) + ')';
+  }
+  return `GPS +/-${Math.round(gpsAccuracy)} m (${gpsFixes.length} fixes)<br>` +
+    `Speed ${speedText} | Step ${stepText}`;
+}
+
+function initGPS() {
+  if (navigator.geolocation) {
+    navigator.geolocation.watchPosition(
+      pos => onGpsFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.speed),
+      err => {
+        console.warn('GPS error:', err.message);
+        useFallback();
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+  } else {
+    useFallback();
+  }
+}
+
+function useFallback() {
+  if (gpsAnchor) return;
+  const w = gpsToWorld(FALLBACK_LAT, FALLBACK_LON);
+  gpsAnchor = w;
+  usingFallback = true;
+  charPos = { ...w };
+  cameraPos = { ...w };
+  preloadAround(FALLBACK_LAT, FALLBACK_LON);
+}
+
+// ============================================================
+// INPUT
+// ============================================================
+window.addEventListener('keydown', e => { keys[e.code] = true; });
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  // A touch on the fullscreen button is a button press, not the joystick
+  const pressed = e.changedTouches[0];
+  tapStart = null;
+  buttonTouch = onScreenButton(pressed.clientX, pressed.clientY);
+  if (buttonTouch) return;
+  // Every touch starts the joystick; one finger that lifts again quickly without moving is a tap
+  if (e.touches.length === 1) tapStart = { x: pressed.clientX, y: pressed.clientY, t: performance.now() };
+  const t = e.touches[0];
+  touchOrigin = { x: t.clientX, y: t.clientY };
+});
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!touchOrigin) return;
+  const t = e.touches[0];
+  if (tapStart && Math.hypot(t.clientX - tapStart.x, t.clientY - tapStart.y) > TAP_SLOP) tapStart = null;
+  let dx = t.clientX - touchOrigin.x;
+  let dy = t.clientY - touchOrigin.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 8) { touchVec = { x: 0, y: 0 }; return; }
+  const s = Math.min(dist, 60) / 60;
+  touchVec = { x: (dx / dist) * s, y: -(dy / dist) * s };
+});
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  // The button acts when the finger lifts, because browsers only allow
+  // fullscreen to start from the end of a tap, not from its start
+  const lifted = e.changedTouches[0];
+  if (buttonTouch && onScreenButton(lifted.clientX, lifted.clientY)) {
+    buttonTouch = false;
+    toggleScreenMode();
+    if (e.touches.length) return;   // another finger is still on the joystick
+  }
+  if (tapStart && !e.touches.length && performance.now() - tapStart.t <= TAP_MS) handleTap(lifted.clientX, lifted.clientY);
+  tapStart = null;
+  touchOrigin = null;
+  touchVec = { x: 0, y: 0 };
+});
+// Mouse, for testing on a desktop. A tap on a phone does not also arrive as a
+// click, because the touch handlers above cancel that.
+canvas.addEventListener('click', e => {
+  if (onScreenButton(e.clientX, e.clientY)) toggleScreenMode();
+  else handleTap(e.clientX, e.clientY);
+});
+
+// ============================================================
+// FULLSCREEN AND KEEPING THE SCREEN ON
+// One button turns both on and off together: fullscreen where the browser
+// can do it, and the screen kept from sleeping for as long as that lasts.
+// Where the browser cannot go fullscreen (for example Safari on an iPhone),
+// the button still keeps the screen on.
+// ============================================================
+const fullscreenRoot = document.documentElement;
+const CAN_FULLSCREEN = !!(fullscreenRoot.requestFullscreen || fullscreenRoot.webkitRequestFullscreen);
+const CAN_STAY_AWAKE = 'wakeLock' in navigator;
+
+function fullscreenNow() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function toggleScreenMode() {
+  if (!CAN_FULLSCREEN) {
+    stayAwake = !stayAwake;
+    syncWakeLock();
+    return;
+  }
+  // The wake lock follows from the fullscreenchange event below, so that it
+  // also lets go when the player leaves fullscreen with the back gesture
+  try {
+    let result;
+    if (fullscreenNow()) result = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else result = (fullscreenRoot.requestFullscreen || fullscreenRoot.webkitRequestFullscreen).call(fullscreenRoot);
+    if (result && result.catch) result.catch(e => console.warn('Fullscreen refused:', e.message));
+  } catch (e) {
+    console.warn('Fullscreen refused:', e.message);
+  }
+}
+
+function onFullscreenChange() {
+  stayAwake = fullscreenNow();
+  syncWakeLock();
+}
+document.addEventListener('fullscreenchange', onFullscreenChange);
+document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+
+// Hold the wake lock exactly while the mode is on and the page is showing.
+// The browser drops the lock by itself whenever the page is hidden, so it is
+// asked for again each time the page comes back.
+async function syncWakeLock() {
+  if (!CAN_STAY_AWAKE || wakeLockBusy) return;
+  const wanted = () => stayAwake && document.visibilityState === 'visible';
+  if (wanted() && !wakeLock) {
+    wakeLockBusy = true;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+      wakeLock = lock;
+    } catch (e) {
+      console.warn('Could not keep the screen on:', e.message);
+    }
+    wakeLockBusy = false;
+    if (!wanted()) syncWakeLock();   // the mode was turned off while the request was waiting
+  } else if (!wanted() && wakeLock) {
+    const lock = wakeLock;
+    wakeLock = null;
+    lock.release().catch(() => {});
+  }
+}
+document.addEventListener('visibilitychange', syncWakeLock);
+
+// Text for the screen line of the debug box
+function screenDebugText() {
+  const full = !CAN_FULLSCREEN ? 'n/a' : fullscreenNow() ? 'on' : 'off';
+  const awake = !CAN_STAY_AWAKE ? 'n/a' : wakeLock ? 'on' : 'off';
+  return `Fullscreen ${full} | Stay awake ${awake}`;
+}
+
+function getInputVec() {
+  let x = 0, y = 0;
+  if (keys['ArrowLeft'] || keys['KeyA']) x -= 1;
+  if (keys['ArrowRight'] || keys['KeyD']) x += 1;
+  if (keys['ArrowUp'] || keys['KeyW']) y += 1;
+  if (keys['ArrowDown'] || keys['KeyS']) y -= 1;
+  // Normalize keyboard
+  if (x !== 0 || y !== 0) {
+    const len = Math.sqrt(x * x + y * y);
+    return { x: x / len, y: y / len };
+  }
+  // Touch
+  if (touchVec.x !== 0 || touchVec.y !== 0) return touchVec;
+  return { x: 0, y: 0 };
+}
+
+// ============================================================
+// CLAMP TO RADIUS
+// ============================================================
+function clampToRadius(pos, anchor, radius) {
+  const dx = pos.x - anchor.x;
+  const dy = pos.y - anchor.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist <= radius) return pos;
+  return { x: anchor.x + (dx / dist) * radius, y: anchor.y + (dy / dist) * radius };
+}
+
+// ============================================================
+// SITES
+// ============================================================
+// A set of strings kept in localStorage under `key`: discovered sites, kinds of creature met
+function loadSet(key) {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(key) || '[]'));
+  } catch (e) {
+    return new Set();
+  }
+}
+
+function saveSet(key, set) {
+  try {
+    localStorage.setItem(key, JSON.stringify([...set]));
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+function loadLead() {
+  try {
+    return localStorage.getItem(LEAD_KEY) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Make `site` the place the compass points to until it is discovered, or clear that with null
+function setLead(site) {
+  lead = site;
+  leadId = site ? site.id : null;
+  try {
+    if (leadId) localStorage.setItem(LEAD_KEY, leadId);
+    else localStorage.removeItem(LEAD_KEY);
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+// Real-world meters from world position a to b. Tiles are not square in meters
+// (a degree of longitude is shorter than a degree of latitude), so this goes
+// back through degrees instead of measuring in tiles.
+function metersBetween(ax, ay, bx, by) {
+  const north = (by - ay) / GEO_SCALE * M_PER_DEG_LAT;
+  const east = (bx - ax) / GEO_SCALE * M_PER_DEG_LAT * Math.cos((ay / GEO_SCALE) * Math.PI / 180);
+  return { north, east, dist: Math.hypot(north, east) };
+}
+
+// True if a site's center (its signpost or cave mouth) is in plain view: on
+// screen with room for its name above it, not under the compass panel, and
+// not too far from the character. Discovery goes by what the player can see,
+// so the banner never names a place that is still off screen.
+function siteInView(site) {
+  // A cave mouth is two tiles wide, so its middle is half a tile east of its center tile
+  const fx = site.type === 'cave' ? site.x + 0.5 : site.x;
+  if (Math.hypot(fx - charPos.x, site.y - charPos.y) > DISCOVER_MAX_DIST) return false;
+  const vw = canvas.width, vh = canvas.height;
+  const sx = (fx - cameraPos.x) * PX_PER_TILE + vw / 2;
+  const sy = (cameraPos.y - site.y) * PX_PER_TILE + vh / 2;
+  const inset = DISCOVER_INSET * PX_PER_TILE;
+  return sx >= inset && sx <= vw - inset &&
+    sy >= DISCOVER_TOP_INSET * PX_PER_TILE && sy <= vh - COMPASS_H - COMPASS_MARGIN - inset;
+}
+
+// Refresh nearby sites, mark any that have come into view as discovered,
+// and pick the nearest undiscovered one for the compass
+function updateSites(now) {
+  if (now - lastSiteScan >= SITE_SCAN_MS) {
+    lastSiteScan = now;
+    nearbySites = world.sitesNear(Math.floor(charPos.x), Math.floor(charPos.y), SITE_SCAN_RANGE);
+    // A lead remembered from an earlier visit is known only by its id until its geodata has loaded
+    if (leadId && !lead) {
+      const at = leadId.split(',');
+      const site = world.siteAt(parseInt(at[0], 10), parseInt(at[1], 10));
+      if (site) lead = site;
+      else if (site === null) setLead(null);
+    }
+  }
+  targetSite = null;
+  for (const site of nearbySites) {
+    if (discovered.has(site.id)) {
+      if (site.type === 'village' && Math.hypot(site.x - charPos.x, site.y - charPos.y) <= site.radius) restAt(site, now);
+      continue;
+    }
+    if (siteInView(site)) {
+      discovered.add(site.id);
+      saveSet(DISCOVERED_KEY, discovered);
+      banner = { text: 'Discovered ' + site.name, until: now + BANNER_MS };
+      continue;
+    }
+    const m = metersBetween(charPos.x, charPos.y, site.x, site.y);
+    if (!targetSite || m.dist < targetSite.dist) targetSite = { site, north: m.north, east: m.east, dist: m.dist };
+  }
+  // A place somebody told the player about takes over the compass until it is found
+  if (lead && discovered.has(lead.id)) setLead(null);
+  if (lead) {
+    const m = metersBetween(charPos.x, charPos.y, lead.x, lead.y);
+    targetSite = { site: lead, north: m.north, east: m.east, dist: m.dist, lead: true };
+  }
+}
+
+// ============================================================
+// THE PLAYER: LEVEL, EXPERIENCE, HEALTH
+// Kept on this device. Health comes back by walking real distance, and all
+// at once at a village the player has found.
+// ============================================================
+function loadPlayer() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PLAYER_KEY) || 'null');
+    if (saved && saved.level >= 1 && saved.xp >= 0 && saved.health >= 0) {
+      const level = Math.floor(saved.level);
+      return { level, xp: saved.xp, health: Math.min(saved.health, Combat.playerStats(level).health), out: saved.out === true };
+    }
+  } catch (e) { /* nothing usable saved: start afresh */ }
+  return { level: 1, xp: 0, health: Combat.playerStats(1).health, out: false };
+}
+
+function savePlayer() {
+  try {
+    localStorage.setItem(PLAYER_KEY, JSON.stringify(player));
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+function maxHealth() {
+  return Combat.playerStats(player.level).health;
+}
+
+// Give back the health that `meters` of walking earns. A knocked-out player
+// is back on their feet once enough has returned.
+function heal(meters) {
+  if (meeting && meeting.fight) return;   // not in the middle of a fight
+  const max = maxHealth();
+  if (player.health >= max) return;
+  player.health = Math.min(max, player.health + max * meters / HEAL_FULL_M);
+  if (player.out && player.health >= max * REVIVE_SHARE) {
+    player.out = false;
+    banner = { text: 'You are back on your feet', until: performance.now() + BANNER_MS };
+  }
+  savePlayer();
+}
+
+// Called on every GPS fix. Real walking heals; the joystick never does.
+// Distance is counted in straight stretches of HEAL_STEP_M of the smoothed GPS
+// position, so wobble while standing still counts for nothing. A stretch
+// covered faster than anyone goes on foot (a GPS jump, a car) is not counted.
+//   fresh: true for the first real fix, which is an arrival, not a walk
+function creditWalking(now, fresh) {
+  if (fresh || !healFrom) {
+    healFrom = { x: gpsAnchor.x, y: gpsAnchor.y, t: now };
+    return;
+  }
+  const m = metersBetween(healFrom.x, healFrom.y, gpsAnchor.x, gpsAnchor.y).dist;
+  // Still near the start of the stretch, however long the player has stood
+  // there: the clock starts now, less the time the ground covered so far
+  // takes at top speed, so that setting off is never measured as too fast
+  if (m < HEAL_STEP_M / 2) healFrom.t = now - 1000 * (HEAL_STEP_M / 2) / HEAL_MAX_SPEED;
+  if (m < HEAL_STEP_M) return;
+  const speed = m / Math.max(0.001, (now - healFrom.t) / 1000);
+  healFrom = { x: gpsAnchor.x, y: gpsAnchor.y, t: now };
+  if (speed <= HEAL_MAX_SPEED) heal(m);
+}
+
+// Full health at a village the player has found, on walking into its clearing
+function restAt(site, now) {
+  if (meeting && meeting.fight) return;
+  const max = maxHealth();
+  if (player.health >= max && !player.out) return;
+  player.health = max;
+  player.out = false;
+  savePlayer();
+  // A discovery just announced keeps the banner; the health box shows the rest anyway
+  if (!banner || now > banner.until) banner = { text: 'Rested at ' + site.name, until: now + BANNER_MS };
+}
+
+// Beaten creatures, with the time each comes back. Ones already back are dropped.
+function loadDefeated() {
+  const map = new Map();
+  try {
+    const saved = JSON.parse(localStorage.getItem(DEFEATED_KEY) || '[]');
+    for (const pair of saved) if (pair[1] > Date.now()) map.set(pair[0], pair[1]);
+  } catch (e) { /* nothing usable saved */ }
+  return map;
+}
+
+function saveDefeated() {
+  try {
+    localStorage.setItem(DEFEATED_KEY, JSON.stringify([...defeated]));
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+// ============================================================
+// CREATURES
+// ============================================================
+// Offline there is nobody to vouch for what a meeting earns, so anything
+// with much at stake is out of reach: seen, but not met
+function outOfReach(c) {
+  return OFFLINE && c.level > OFFLINE_MAX_LEVEL;
+}
+
+// Refresh the list of creatures around the screen, then work out where each
+// one is this frame. Creatures in reach react to the character; the rest only wander.
+function updateCreatures(now, dt) {
+  const wall = Date.now();
+  if (now - lastCreatureScan >= CREATURE_SCAN_MS) {
+    lastCreatureScan = now;
+    const reach = Math.ceil(Math.max(canvas.width, canvas.height) / PX_PER_TILE / 2) + CREATURE_MARGIN;
+    // Beaten creatures stay gone until their time is up
+    for (const [id, until] of defeated) if (until <= wall) defeated.delete(id);
+    for (const [id, until] of passed) if (until <= wall) passed.delete(id);
+    nearbyCreatures = creatures.near(Math.floor(charPos.x), Math.floor(charPos.y), reach).filter(c => !defeated.has(c.id));
+    const ids = new Set(nearbyCreatures.map(c => c.id));
+    for (const id of creatureMemory.keys()) if (!ids.has(id)) creatureMemory.delete(id);
+  }
+
+  // The wall clock, not the frame clock: every player sees a creature wander in the same place
+  const t = wall / 1000;
+  creatureViews = nearbyCreatures.map(c => {
+    if (outOfReach(c)) return { c, out: true, mood: null, pos: creatures.positionAt(c, t) };
+    let mem = creatureMemory.get(c.id);
+    if (!mem) creatureMemory.set(c.id, mem = {});
+    const mood = CreatureGen.moodAt(c, t);
+    const mine = meeting !== null && meeting.id === c.id;
+    const fighting = mine && meeting.fight !== null;
+    // In a fight it closes in, whatever its mood. An aggressive one loses
+    // interest in a player it has done with, or who is knocked out.
+    const as = fighting ? 'aggressive'
+      : mood === 'aggressive' && (player.out || passed.has(c.id)) ? 'indifferent' : undefined;
+    return { c, out: false, mood, pos: creatures.react(c, t, dt, charPos, mem, mine && !fighting, as) };
+  });
+
+  if (meeting) {
+    const view = creatureViews.find(v => v.c.id === meeting.id);
+    if (!view) meeting = null;
+    else {
+      const dist = Math.hypot(view.pos.x - charPos.x, view.pos.y - charPos.y);
+      // An aggressive creature that has got this close has come to fight,
+      // unless it has already had its hit and lost interest
+      if (!meeting.fight && meeting.mood === 'aggressive' && dist <= CHALLENGE_DIST && !passed.has(meeting.id)) meeting.challenge = true;
+      // Walking away ends a meeting. A fight whose last blow is still being shown ends by itself.
+      if (dist > MEET_LEAVE && !(meeting.fight && meeting.fight.over)) leaveMeeting();
+    }
+  }
+
+  // An aggressive creature that reaches the player opens the panel itself
+  if (!meeting && !player.out) {
+    for (const view of creatureViews) {
+      if (view.mood !== 'aggressive' || passed.has(view.c.id)) continue;
+      if (Math.hypot(view.pos.x - charPos.x, view.pos.y - charPos.y) <= CHALLENGE_DIST) {
+        meet(view, true);
+        break;
+      }
+    }
+  }
+}
+
+// The screen point a creature's feet stand on. A sprite's feet are half a
+// character's height below its position, as the character's own are.
+function creatureFoot(pos) {
+  return {
+    x: (pos.x - cameraPos.x) * PX_PER_TILE + canvas.width / 2,
+    y: (cameraPos.y - pos.y) * PX_PER_TILE + canvas.height / 2 + (CHAR_H * SCALE) / 2,
+  };
+}
+
+// The creature drawn at screen point (px, py), or null. Small creatures get
+// a tap target larger than their sprite.
+function creatureAt(px, py) {
+  if (!creatureArt || !cameraPos) return null;
+  let best = null, bestDist = Infinity;
+  for (const view of creatureViews) {
+    const entry = artFor(view.c);
+    if (!entry) continue;
+    const f = creatureArt.formats[entry.format];
+    const foot = creatureFoot(view.pos);
+    const cx = foot.x, cy = foot.y - f.frameHeight * SCALE / 2;
+    const w = Math.max(TAP_MIN, f.frameWidth * SCALE), h = Math.max(TAP_MIN, f.frameHeight * SCALE);
+    if (Math.abs(px - cx) > w / 2 || Math.abs(py - cy) > h / 2) continue;
+    const dist = Math.hypot(px - cx, py - cy);
+    if (dist < bestDist) { best = view; bestDist = dist; }
+  }
+  return best;
+}
+
+// Where the meeting panel sits: just above the compass panel. It is taller during a fight.
+function meetRect(vw, vh) {
+  const r = compassRect(vw, vh);
+  const h = meeting && meeting.fight ? FIGHT_H : MEET_H;
+  return { x: r.x, y: r.y - MEET_GAP - h, w: r.w, h };
+}
+
+// The buttons of the meeting panel, down its right side: Leave, and under it
+// the one other thing that can be done with this creature (talk or fight)
+function meetButtons(r) {
+  const x = r.x + r.w - MEET_BTN_W - 8;
+  return {
+    leave: { x, y: r.y + 8, w: MEET_BTN_W, h: MEET_BTN_H },
+    act: { x, y: r.y + 8 + MEET_BTN_H + 6, w: MEET_BTN_W, h: MEET_BTN_H },
+  };
+}
+
+// During a fight: the three choices in a row along the bottom of the panel,
+// named as combat.js names them
+function fightButtons(r) {
+  const gap = 6, w = (r.w - 16 - 2 * gap) / 3, y = r.y + r.h - 8 - FIGHT_BTN_H;
+  const at = (i) => ({ x: r.x + 8 + i * (w + gap), y, w, h: FIGHT_BTN_H });
+  return { strike: at(0), guard: at(1), back: at(2) };
+}
+
+// "about 320 m to the north-east": where world point (x, y) is from the character, in real meters
+function whereFromHere(x, y) {
+  const m = metersBetween(charPos.x, charPos.y, x, y);
+  const dir = DIR_WORDS[((Math.round(Math.atan2(m.east, m.north) / (Math.PI / 4)) % 8) + 8) % 8];
+  return `about ${Math.max(10, Math.round(m.dist / 10) * 10)} m to the ${dir}`;
+}
+
+// The creature being met says the next thing it knows. A place it names
+// becomes the compass target.
+function talk() {
+  const view = creatureViews.find(v => v.c.id === meeting.id);
+  if (!view) return;
+  if (!meeting.knows) meeting.knows = creatures.knows(view.c, Date.now() / 1000);
+  const item = meeting.knows[meeting.told % meeting.knows.length];
+  meeting.told++;
+  if (item.type === 'place') {
+    const site = item.site;
+    if (!site) meeting.text = 'I do not know of anywhere near here worth the walk.';
+    else if (discovered.has(site.id)) meeting.text = `You have found ${site.name} already. I know of nowhere else.`;
+    else {
+      setLead(site);
+      meeting.text = `There is a ${site.type} called ${site.name}, ${whereFromHere(site.x, site.y)}.`;
+    }
+  } else if (item.type === 'danger') {
+    const other = item.creature;
+    if (!other) meeting.text = 'It has been quiet around here. Nothing to worry about.';
+    else {
+      const name = CreatureGen.nameOf(other.art);
+      const article = 'aeiou'.includes(name.charAt(0)) ? 'An' : 'A';
+      meeting.text = `Take care. ${article} ${name} has been seen ${whereFromHere(other.x, other.y)}.`;
+    }
+  } else {
+    meeting.text = item.text;
+  }
+}
+
+function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// Begin dealing with a creature. The meeting holds:
+//   id, name, title    which creature, and its name in lower case and capitalized
+//   mood, level        as shown in the panel
+//   text               what it does or says
+//   isNew              true if it is the first of its kind the player has met
+//   canTalk, canFight  what the panel offers; never both
+//   knows, told        what it can tell, once asked, and how much of that it has said
+//   challenge          true once it has come up to the player to fight, so that leaving costs a hit
+//   fight              the state of the fight (see combat.js), or null
+//   foeHealth          the creature's health as shown, which drops as each blow lands
+//   round              lines saying what happened in the last round of the fight
+function meet(view, challenge) {
+  const c = view.c;
+  const name = CreatureGen.nameOf(c.art);
+  const isNew = !met.has(name);
+  if (isNew) {
+    met.add(name);
+    saveSet(MET_KEY, met);
+  }
+  const t = Date.now() / 1000;
+  meeting = { id: c.id, name, title: capitalize(name), mood: view.mood, level: c.level,
+    text: CreatureGen.lineFor(c, t), isNew, canTalk: CreatureGen.canTalk(c, t), canFight: CreatureGen.canFight(c, t),
+    knows: null, told: 0, challenge, fight: null, foeHealth: 0, round: [] };
+}
+
+// Stop dealing with the creature being met. Leaving a fight is backing off
+// from it. Leaving a creature that came up to fight costs one small hit, after
+// which it leaves the player alone for a while.
+function leaveMeeting() {
+  if (!meeting) return;
+  const m = meeting;
+  if (m.fight) {
+    if (!m.fight.over) fightChoice('back', true);
+    return;   // the fight closes the meeting itself once its last blow has been shown
+  }
+  meeting = null;
+  if (!m.challenge) return;
+  passed.set(m.id, Date.now() + PASS_MS);
+  const damage = Combat.ignoreHit(m.level, player.health);
+  if (damage > 0) {
+    showBlows(m.id, [{ by: 'creature', damage }], null);
+    banner = { text: `The ${m.name} catches you as you go`, until: performance.now() + HINT_MS };
+  }
+}
+
+// ============================================================
+// FIGHTING
+// combat.js decides what happens; this shows it and keeps the player's side.
+// ============================================================
+function startFight() {
+  const view = creatureViews.find(v => v.c.id === meeting.id);
+  if (!view || player.out || !meeting.canFight) return;
+  const seed = Combat.fightSeed(view.c.seed, Math.floor(Date.now() / 1000));
+  meeting.fight = Combat.start(seed, player.level, player.health, view.c.level);
+  meeting.foeHealth = meeting.fight.creature.health;
+  meeting.round = [];
+}
+
+// The player's choice for the coming round: 'strike', 'guard' or 'back'.
+// One round at a time: a choice made while blows are still being shown is
+// dropped, unless `force` is set (walking away from a fight cannot wait).
+function fightChoice(choice, force) {
+  const m = meeting, f = m.fight;
+  if (f.over || (!force && performance.now() < blowsEnd)) return;
+  const events = Combat.step(f, choice);
+  m.round = events.map(blowText);
+  showBlows(m.id, events, f.over ? () => endFight(m) : null);
+}
+
+// One line for one blow of a round
+function blowText(e) {
+  if (e.by === 'player') {
+    return e.kind === 'strike' ? `You strike for ${e.damage}.`
+      : e.kind === 'counter' ? `Wide open! You strike for ${e.damage}.` : `You jab back for ${e.damage}.`;
+  }
+  if (e.kind === 'parting') return e.damage ? `You are caught for ${e.damage} as you go.` : 'You get away clean.';
+  if (e.guarded) return e.kind === 'heavy' ? `You block the heavy blow and take ${e.damage}.` : `You guard and take only ${e.damage}.`;
+  return e.kind === 'heavy' ? `The heavy blow lands for ${e.damage}.` : `You are hit for ${e.damage}.`;
+}
+
+// A fight is over and its last blow has been shown: settle what it leaves behind
+function endFight(m) {
+  const f = m.fight, now = performance.now();
+  player.health = f.player.health;
+  if (f.over === 'won') {
+    const before = maxHealth();
+    const won = Combat.award(player.level, player.xp, f.creature.level);
+    player.level = won.level;
+    player.xp = won.xp;
+    player.health += maxHealth() - before;   // a new level brings its extra health with it
+    // The creature is gone for this player for a while
+    defeated.set(m.id, Date.now() + DEFEAT_MS);
+    saveDefeated();
+    nearbyCreatures = nearbyCreatures.filter(c => c.id !== m.id);
+    creatureViews = creatureViews.filter(v => v.c.id !== m.id);
+    banner = { text: `${m.title} beaten: +${won.gained} xp` + (won.levelsUp ? `. Level ${won.level}!` : ''), until: now + BANNER_MS };
+  } else {
+    passed.set(m.id, Date.now() + PASS_MS);
+    if (f.over === 'lost') {
+      player.out = true;
+      banner = { text: 'Knocked out. Walk to recover.', until: now + BANNER_MS };
+    } else {
+      banner = { text: 'You back off', until: now + HINT_MS };
+    }
+  }
+  savePlayer();
+  if (meeting === m) meeting = null;
+}
+
+// Where the player ('player') or a creature (by id) is, in tiles, or null if it is not around
+function actorPos(who) {
+  if (who === 'player') return charPos;
+  const view = creatureViews.find(v => v.c.id === who);
+  return view ? view.pos : null;
+}
+
+// Screen pixels from where the player or a creature stands up to the top of its sprite
+function actorTop(who) {
+  if (who === 'player') return CHAR_H * SCALE / 2;
+  const view = creatureViews.find(v => v.c.id === who);
+  const entry = view && artFor(view.c);
+  return entry ? creatureArt.formats[entry.format].frameHeight * SCALE - CHAR_H * SCALE / 2 : 0;
+}
+
+// Show the blows of `events` (as combat.js lists them) one after another
+// between the player and a creature. For each, the attacker darts at its
+// target, which flashes and loses the health as the blow lands. `then`, if
+// given, runs once they have all been shown.
+function showBlows(creatureId, events, then) {
+  let at = Math.max(performance.now(), blowsEnd);
+  for (const e of events) {
+    if (!e.damage) continue;
+    const byPlayer = e.by === 'player';
+    const target = byPlayer ? creatureId : 'player';
+    effects.push({ kind: 'lunge', who: byPlayer ? 'player' : creatureId, toward: target,
+      start: at, end: at + LUNGE_MS, arm: (blowCount++ % 2) * 2 });
+    const lands = at + LUNGE_MS / 2;
+    pending.push({ at: lands, fn: () => landBlow(target, e.damage, lands) });
+    at += LUNGE_MS + BLOW_GAP_MS;
+  }
+  blowsEnd = at;
+  if (then) pending.push({ at, fn: then });
+  pending.sort((a, b) => a.at - b.at);
+}
+
+// A blow lands on the player or a creature: it flashes, the amount floats up from it, and it loses the health
+function landBlow(target, damage, at) {
+  effects.push({ kind: 'flash', who: target, start: at, end: at + FLASH_MS });
+  const where = actorPos(target);
+  if (where) {
+    effects.push({ kind: 'number', text: '-' + damage, x: where.x, y: where.y, up: actorTop(target),
+      hurt: target === 'player', start: at, end: at + NUMBER_MS });
+  }
+  if (target === 'player') {
+    player.health = Math.max(0, player.health - damage);
+    savePlayer();
+  } else if (meeting && meeting.id === target) {
+    meeting.foeHealth = Math.max(0, meeting.foeHealth - damage);
+  }
+}
+
+// Do whatever has fallen due, and forget effects that have finished
+function runPending(now) {
+  while (pending.length && pending[0].at <= now) pending.shift().fn();
+  if (effects.length) effects = effects.filter(e => e.end > now);
+}
+
+// How far an attacker has darted from its place at this moment, in tiles, and
+// which arm it leads with (walk frame 0 or 2): { x, y, arm }, or null if it is not attacking
+function lungeOf(who, now) {
+  for (const e of effects) {
+    if (e.kind !== 'lunge' || e.who !== who || now < e.start || now >= e.end) continue;
+    const a = actorPos(who), b = actorPos(e.toward);
+    let x = 0, y = 0;
+    if (a && b) {
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d > 0.01) {
+        const reach = Math.min(LUNGE_TILES, d / 2) * Math.sin(Math.PI * (now - e.start) / (e.end - e.start));
+        x = dx / d * reach;
+        y = dy / d * reach;
+      }
+    }
+    return { x, y, arm: e.arm };
+  }
+  return null;
+}
+
+// True while the player or a creature shows white from a blow
+function flashing(who, now) {
+  return effects.some(e => e.kind === 'flash' && e.who === who && now >= e.start && now < e.end);
+}
+
+// A tap or click at screen point (px, py) that was not on the fullscreen
+// button: press a button of the meeting panel, meet the creature there if it
+// is in reach, or otherwise end any meeting
+function handleTap(px, py) {
+  if (!charPos) return;
+  if (meeting) {
+    const r = meetRect(canvas.width, canvas.height);
+    const onPanel = px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+    const on = (q) => px >= q.x - 3 && px <= q.x + q.w + 3 && py >= q.y - 3 && py <= q.y + q.h + 3;
+    if (meeting.fight) {
+      // During a fight only its three buttons do anything, so a stray tap cannot end it
+      const b = fightButtons(r);
+      if (onPanel) for (const choice of Combat.CHOICES) if (on(b[choice])) { fightChoice(choice, false); break; }
+      return;
+    }
+    if (onPanel) {
+      const b = meetButtons(r);
+      if (on(b.leave)) leaveMeeting();
+      else if (meeting.canTalk && on(b.act)) talk();
+      else if (meeting.canFight && !player.out && on(b.act)) startFight();
+      return;   // anywhere else on the panel does nothing, so a near miss does not close it
+    }
+  }
+  const view = creatureAt(px, py);
+  if (meeting && view && view.c.id === meeting.id) return;   // already dealing with it
+  leaveMeeting();
+  if (!view) return;
+  const title = capitalize(CreatureGen.nameOf(view.c.art));
+  const now = performance.now();
+  if (view.out) {
+    banner = { text: title + ': out of reach offline', until: now + HINT_MS };
+    return;
+  }
+  if (Math.hypot(view.pos.x - charPos.x, view.pos.y - charPos.y) > MEET_REACH) {
+    banner = { text: title + ' is too far away', until: now + HINT_MS };
+    return;
+  }
+  meet(view, false);
+}
+
+// ============================================================
+// UPDATE
+// ============================================================
+function update(dt) {
+  if (!charPos || !gpsAnchor) return;
+  runPending(performance.now());
+
+  const input = getInputVec();
+  const inputActive = (input.x !== 0 || input.y !== 0);
+
+  // Where the character belongs: the smoothed GPS position plus the joystick offset
+  const tx = gpsAnchor.x + leashOffset.x;
+  const ty = gpsAnchor.y + leashOffset.y;
+
+  // Too far to walk (first real fix after the test location, or a GPS jump): snap there
+  if (Math.hypot(tx - charPos.x, ty - charPos.y) > TELEPORT_DIST) {
+    charPos = { x: tx, y: ty };
+    cameraPos = { x: tx, y: ty };
+    following = false;
+  }
+
+  let faceX = 0, faceY = 0;
+
+  if (inputActive) {
+    // Joystick / keyboard: step away from the GPS position, within the leash radius
+    charPos = clampToRadius(
+      { x: charPos.x + input.x * MOVE_SPEED * dt, y: charPos.y + input.y * MOVE_SPEED * dt },
+      gpsAnchor, MOVE_RADIUS
+    );
+    leashOffset = { x: charPos.x - gpsAnchor.x, y: charPos.y - gpsAnchor.y };
+    following = false;
+    faceX = input.x;
+    faceY = input.y;
+  } else {
+    // No input: walk to the GPS target. Speed is proportional to the gap, so
+    // the character keeps a steady pace behind a walking player instead of
+    // sprinting and stopping. The start/stop gap keeps small GPS wobble from
+    // making it shuffle while the player stands still.
+    const dx = tx - charPos.x;
+    const dy = ty - charPos.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > (following ? FOLLOW_STOP : FOLLOW_START)) {
+      following = true;
+      const step = Math.min(dist, Math.max(FOLLOW_MIN_SPEED, dist / FOLLOW_SECS) * dt);
+      charPos.x += (dx / dist) * step;
+      charPos.y += (dy / dist) * step;
+      faceX = dx;
+      faceY = dy;
+    } else {
+      following = false;
+    }
+  }
+
+  charMoving = inputActive || following;
+
+  if (charMoving) {
+    // Direction - spritesheet rows: 0=up(N), 1=right(E), 2=down(S), 3=left(W)
+    if (Math.abs(faceX) > Math.abs(faceY)) {
+      charDir = faceX > 0 ? 1 : 3; // right(E) : left(W)
+    } else {
+      charDir = faceY > 0 ? 0 : 2; // up(N) : down(S)
+    }
+  } else if (meeting && meeting.fight) {
+    // Standing in a fight, the character faces what it is fighting
+    const foe = actorPos(meeting.id);
+    if (foe) charDir = facingRow(foe.x - charPos.x, foe.y - charPos.y);
+  }
+
+  // Animation
+  animTimer += dt * 1000;
+  if (charMoving && animTimer >= ANIM_MS) {
+    animTimer = 0;
+    charFrame = (charFrame + 1) % 3;
+  }
+  if (!charMoving) { charFrame = 1; animTimer = 0; }
+
+  // Camera follows character (smooth lerp)
+  const lerp = 1 - Math.pow(0.001, dt);
+  cameraPos.x += (charPos.x - cameraPos.x) * lerp;
+  cameraPos.y += (charPos.y - cameraPos.y) * lerp;
+
+  updateSites(performance.now());
+  updateCreatures(performance.now(), dt);
+}
+
+// ============================================================
+// RENDER
+// ============================================================
+// Text with a dark outline, readable over any ground
+function outlinedText(text, x, y, color) {
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(0, 0, 20, 0.85)';
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+// Name above each site on screen: yellow until discovered, white after
+function drawSiteLabels(vw, vh) {
+  ctx.font = 'bold 13px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  for (const site of nearbySites) {
+    let x = (site.x - cameraPos.x) * PX_PER_TILE + vw / 2;
+    const y = (cameraPos.y - site.y) * PX_PER_TILE + vh / 2 - PX_PER_TILE * 1.6;
+    if (x < -150 || x > vw + 150 || y < -20 || y > vh + 20) continue;
+    // Once the site's center is far enough on screen to count as seen, keep
+    // its whole name on screen too, so a discovery near the edge is readable
+    const inset = DISCOVER_INSET * PX_PER_TILE;
+    if (x >= inset && x <= vw - inset) {
+      const half = ctx.measureText(site.name).width / 2 + 4;
+      x = Math.max(half, Math.min(vw - half, x));
+    }
+    outlinedText(site.name, x, y, discovered.has(site.id) ? '#fff' : '#fd5');
+  }
+}
+
+// Where the compass panel sits on a screen of the given size
+function compassRect(vw, vh) {
+  const w = Math.min(280, vw - 16);
+  return { x: Math.round((vw - w) / 2), y: vh - COMPASS_H - COMPASS_MARGIN, w, h: COMPASS_H };
+}
+
+// True if screen point (px, py) is on the fullscreen button: the right end of the compass panel
+function onScreenButton(px, py) {
+  const r = compassRect(canvas.width, canvas.height);
+  return px >= r.x + r.w - SCREEN_BTN_TAP && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+// The fullscreen button: four corner marks that point outward to enter
+// fullscreen and inward to leave it, yellow while the screen is being kept on
+function drawScreenButton(panel) {
+  const size = SCREEN_BTN;
+  const bx = panel.x + panel.w - size - (SCREEN_BTN_TAP - size) / 2;
+  const by = panel.y + (panel.h - size) / 2;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(170, 170, 255, 0.5)';
+  ctx.strokeRect(bx + 1, by + 1, size - 2, size - 2);
+
+  const cx = bx + size / 2, cy = by + size / 2;
+  const on = CAN_FULLSCREEN ? fullscreenNow() : stayAwake;
+  const far = 10, near = 4, arm = 6;   // pixels from the middle of the button
+  ctx.strokeStyle = wakeLock ? '#fd5' : '#aaf';
+  ctx.beginPath();
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      // Each mark is an L. Off: its corner is at the outside, like a frame.
+      // On: its corner is near the middle, like arrows pointing in.
+      const px = cx + sx * (on ? near : far), py = cy + sy * (on ? near : far);
+      const dir = on ? 1 : -1;
+      ctx.moveTo(px + sx * dir * arm, py);
+      ctx.lineTo(px, py);
+      ctx.lineTo(px, py + sy * dir * arm);
+    }
+  }
+  ctx.stroke();
+}
+
+// Bottom panel: arrow, name, distance and direction to the nearest undiscovered
+// site, and the fullscreen button at its right end.
+// The map is drawn north-up, so the arrow points the way to walk on screen.
+function drawCompass(vw, vh) {
+  const panel = compassRect(vw, vh);
+  const { x, y, w, h } = panel;
+  ctx.fillStyle = 'rgba(0, 0, 20, 0.7)';
+  ctx.fillRect(x, y, w, h);
+  drawScreenButton(panel);
+  const textRight = x + w - SCREEN_BTN_TAP - 4;   // text stays left of the button
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  if (!targetSite) {
+    ctx.font = '12px monospace';
+    ctx.fillStyle = '#aaf';
+    ctx.fillText('No undiscovered sites within 1 km', x + 12, y + 24, textRight - (x + 12));
+    ctx.fillText('Found ' + discovered.size, x + 12, y + 44);
+    return;
+  }
+
+  // Bearing clockwise from north
+  const bearing = Math.atan2(targetSite.east, targetSite.north);
+  ctx.save();
+  ctx.translate(x + 30, y + h / 2);
+  ctx.beginPath();
+  ctx.arc(0, 0, 20, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(170, 170, 255, 0.5)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.rotate(bearing);
+  ctx.beginPath();
+  ctx.moveTo(0, -15);
+  ctx.lineTo(9, 10);
+  ctx.lineTo(0, 5);
+  ctx.lineTo(-9, 10);
+  ctx.closePath();
+  ctx.fillStyle = '#fd5';
+  ctx.fill();
+  ctx.restore();
+
+  const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const dir = DIRS[((Math.round(bearing / (Math.PI / 4)) % 8) + 8) % 8];
+  // First line: the site's name, and the count of sites found at the right.
+  // Second line: what and where. Long text is squeezed to fit, not cut off.
+  ctx.font = '12px monospace';
+  const found = 'Found ' + discovered.size;
+  const foundLeft = textRight - ctx.measureText(found).width;
+  ctx.font = 'bold 14px monospace';
+  ctx.fillStyle = '#fd5';
+  ctx.fillText(targetSite.site.name, x + 62, y + 24, foundLeft - 8 - (x + 62));
+  ctx.font = '12px monospace';
+  ctx.fillStyle = '#aaf';
+  ctx.fillText(`${targetSite.lead ? 'lead: ' : ''}${targetSite.site.type}, ${Math.round(targetSite.dist)} m ${dir}`,
+    x + 62, y + 44, textRight - (x + 62));
+  ctx.textAlign = 'right';
+  ctx.fillText(found, textRight, y + 24);
+}
+
+// "Discovered ..." message near the top of the screen for a few seconds
+function drawBanner(vw) {
+  if (!banner) return;
+  if (performance.now() > banner.until) { banner = null; return; }
+  ctx.font = 'bold 16px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = Math.min(vw - 16, ctx.measureText(banner.text).width + 32);
+  ctx.fillStyle = 'rgba(0, 0, 20, 0.8)';
+  ctx.fillRect(Math.round((vw - w) / 2), 96, w, 36);
+  ctx.fillStyle = '#fd5';
+  ctx.fillText(banner.text, vw / 2, 114, w - 16);
+}
+
+// Break text into lines no wider than maxWidth, measured in the font now set on ctx
+function wrapLines(text, maxWidth) {
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const longer = line ? line + ' ' + word : word;
+    if (line && ctx.measureText(longer).width > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = longer;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// A button of the meeting panel
+function drawMeetButton(q, label) {
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(170, 170, 255, 0.5)';
+  ctx.strokeRect(q.x + 1, q.y + 1, q.w - 2, q.h - 2);
+  ctx.font = '12px monospace';
+  ctx.fillStyle = '#aaf';
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, q.x + q.w / 2, q.y + q.h / 2 + 4);
+}
+
+// The meeting panel: who the player is dealing with, its mood and level,
+// what it does or says, the count of kinds met, and the things the player can do
+function drawMeeting(vw, vh) {
+  if (!meeting) return;
+  const view = creatureViews.find(v => v.c.id === meeting.id);
+  if (!view) return;
+  const panel = meetRect(vw, vh);
+  const { x, y, w, h } = panel;
+  ctx.fillStyle = 'rgba(0, 0, 20, 0.85)';
+  ctx.fillRect(x, y, w, h);
+
+  // Portrait: the creature standing still, facing the player
+  const boxW = 48, boxH = 64;
+  ctx.fillStyle = 'rgba(170, 170, 255, 0.12)';
+  ctx.fillRect(x + 8, y + 8, boxW, boxH);
+  const entry = artFor(view.c);
+  const img = entry && creatureImage(entry);
+  if (img) {
+    const f = creatureArt.formats[entry.format];
+    const bob = entry.format === 'bob';
+    const k = Math.max(1, Math.floor(Math.min(boxW / f.frameWidth, boxH / f.frameHeight)));
+    const pw = f.frameWidth * k, ph = f.frameHeight * k;
+    ctx.drawImage(img, bob ? 0 : f.frameWidth, bob ? 0 : 2 * f.frameHeight, f.frameWidth, f.frameHeight,
+      x + 8 + Math.round((boxW - pw) / 2), y + 8 + boxH - ph, pw, ph);
+  }
+
+  if (meeting.fight) {
+    drawFight(panel);
+    return;
+  }
+
+  // Only what makes sense for this creature is offered
+  const buttons = meetButtons(panel);
+  const fightOffered = meeting.canFight && !player.out;
+  drawMeetButton(buttons.leave, 'Leave');
+  if (meeting.canTalk) drawMeetButton(buttons.act, 'Talk');
+  else if (fightOffered) drawMeetButton(buttons.act, 'Fight');
+
+  ctx.textAlign = 'left';
+  const tx = x + 66, room = buttons.leave.x - 8 - tx;
+  ctx.font = 'bold 14px monospace';
+  ctx.fillStyle = '#fd5';
+  ctx.fillText(meeting.title, tx, y + 24, room);
+  ctx.font = '12px monospace';
+  ctx.fillStyle = '#aaf';
+  ctx.fillText(`${capitalize(meeting.mood)}, level ${meeting.level}`, tx, y + 44, room);
+  const kinds = met.size === 1 ? '1 kind met' : met.size + ' kinds met';
+  ctx.fillText(meeting.isNew ? 'New! ' + kinds : kinds, tx, y + 62, room);
+
+  // What it does or says, with a plain warning under it where a fight would go badly
+  const warning = !meeting.canFight ? null
+    : player.out ? 'You are too weak to fight.'
+    : Combat.beyond(player.level, meeting.level) ? 'This one is far stronger than you.' : null;
+  ctx.fillStyle = '#dde';
+  const lines = wrapLines(meeting.text, w - 20).slice(0, warning ? 2 : 3);
+  for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], x + 10, y + 96 + i * 16, w - 20);
+  if (warning) {
+    ctx.fillStyle = WARN_COLOR;
+    ctx.fillText(warning, x + 10, y + 96 + lines.length * 16, w - 20);
+  }
+}
+
+// A bar filled to `share` (0 to 1) of its length
+function drawBar(x, y, w, h, share, color) {
+  ctx.fillStyle = BAR_BACK;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, Math.round(w * Math.max(0, Math.min(1, share))), h);
+}
+
+// The meeting panel during a fight: the health of both sides, what happened
+// in the last round, what the creature is about to do, and the three choices.
+// The panel's background and the creature's portrait are already drawn.
+function drawFight(panel) {
+  const { x, y, w } = panel, f = meeting.fight;
+  const tx = x + 66, right = x + w - 10;
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = '12px monospace';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#aaf';
+  const level = 'level ' + meeting.level;
+  ctx.fillText(level, right, y + 22);
+  const nameRoom = right - ctx.measureText(level).width - 8 - tx;
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 14px monospace';
+  ctx.fillStyle = '#fd5';
+  ctx.fillText(meeting.title, tx, y + 22, nameRoom);
+
+  // Health of both sides, as it stands with the blows shown so far
+  const barX = tx + 30, barW = right - 54 - barX;
+  const row = (label, top, health, max, color) => {
+    ctx.font = '12px monospace';
+    ctx.fillStyle = '#aaf';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, tx, top + 10);
+    ctx.textAlign = 'right';
+    ctx.fillText(Math.floor(health) + '/' + max, right, top + 10);
+    drawBar(barX, top, barW, 10, health / max, color);
+  };
+  row('Foe', y + 32, meeting.foeHealth, f.creature.max, HURT_COLOR);
+  row('You', y + 52, player.health, f.player.max, HEALTH_COLOR);
+
+  // One line for each blow of the last round
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#dde';
+  meeting.round.forEach((line, i) => ctx.fillText(line, x + 10, y + 96 + i * 16, w - 20));
+
+  // What the creature is about to do. A heavy blow coming is in the warning color.
+  if (!f.over) {
+    ctx.fillStyle = f.intent === 'heavy' ? WARN_COLOR : '#fd5';
+    wrapLines(Combat.intentLine(f, meeting.name), w - 20).slice(0, 2)
+      .forEach((line, i) => ctx.fillText(line, x + 10, y + 132 + i * 16, w - 20));
+  }
+
+  // The choices, dimmed while the blows of the last round are still being shown
+  const buttons = fightButtons(panel);
+  if (f.over || performance.now() < blowsEnd) ctx.globalAlpha = 0.4;
+  drawMeetButton(buttons.strike, 'Strike');
+  drawMeetButton(buttons.guard, 'Guard');
+  drawMeetButton(buttons.back, 'Back off');
+  ctx.globalAlpha = 1;
+}
+
+// The player's level, health and experience, at the top right of the screen
+function drawHud(vw) {
+  const max = maxHealth(), w = HUD_W, x = vw - w - 4, y = 4;
+  ctx.fillStyle = 'rgba(0, 0, 20, 0.7)';
+  ctx.fillRect(x, y, w, 42);
+  ctx.font = '12px monospace';
+  ctx.textBaseline = 'alphabetic';
+  if (player.out) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = WARN_COLOR;
+    ctx.fillText('Knocked out', x + w / 2, y + 16, w - 12);
+  } else {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fd5';
+    ctx.fillText('Lv ' + player.level, x + 6, y + 16);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#aaf';
+    ctx.fillText(Math.floor(player.health) + '/' + max, x + w - 6, y + 16);
+  }
+  drawBar(x + 6, y + 22, w - 12, 8, player.health / max, player.health < max * REVIVE_SHARE ? HURT_COLOR : HEALTH_COLOR);
+  drawBar(x + 6, y + 34, w - 12, 3, player.xp / Combat.xpToNext(player.level), XP_COLOR);
+}
+
+// The amount of each recent blow, floating up from whoever took it
+function drawNumbers(vw, vh, now) {
+  ctx.font = 'bold 16px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  for (const e of effects) {
+    if (e.kind !== 'number' || now < e.start) continue;
+    const u = Math.min(1, (now - e.start) / (e.end - e.start));
+    const x = (e.x - cameraPos.x) * PX_PER_TILE + vw / 2;
+    const y = (cameraPos.y - e.y) * PX_PER_TILE + vh / 2 - e.up - 6 - u * NUMBER_RISE;
+    ctx.globalAlpha = u < 0.7 ? 1 : (1 - u) / 0.3;
+    outlinedText(e.text, x, y, e.hurt ? HURT_COLOR : '#fff');
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// SPRITES IN A FIGHT
+// None of the art has attack frames, so they are made from what there is.
+// ============================================================
+const attackSheets = new Map();   // walk sheet image -> canvas laid out the same way, holding its attack frames
+const scratch = document.createElement('canvas');   // one frame, for tinting
+const scratchCtx = scratch.getContext('2d');
+
+// The attack frames of a walk sheet (3 columns: step, stand, step; 4 rows of
+// facing; frames w by h). An attack frame is "arms only": the upper body of a
+// step frame over the legs of the standing frame, so the arms swing while the
+// feet stay planted. The upper body drops a pixel in a step frame and is lifted
+// back. Seen from the front or back the hands hang below the waist, so there
+// only the columns the legs are in come from the standing frame. Art drawn at
+// double size has all of this doubled.
+function attackSheet(img, w, h) {
+  let sheet = attackSheets.get(img);
+  if (sheet) return sheet;
+  sheet = document.createElement('canvas');
+  sheet.width = w * 3;
+  sheet.height = h * 4;
+  const g = sheet.getContext('2d');
+  const k = h / 32;
+  const cut = ARM_CUT * k, lift = k, feetTop = FEET_TOP * k;
+  for (let row = 0; row < 4; row++) {
+    const top = row * h;
+    g.drawImage(img, w, top, w, h, w, top, w, h);   // the standing frame, as it is
+    // The columns the legs are in: all of them from the side; from the front
+    // or back (rows 0 and 2), only as wide as the feet of the standing frame
+    let lo = 0, hi = w - 1;
+    if (row === 0 || row === 2) {
+      const px = g.getImageData(w, top + feetTop, w, h - feetTop).data;
+      let first = w, last = -1;
+      for (let i = 3, n = 0; i < px.length; i += 4, n++) {
+        if (!px[i]) continue;
+        const col = n % w;
+        if (col < first) first = col;
+        if (col > last) last = col;
+      }
+      if (last >= first) { lo = first; hi = last; }
+    }
+    const below = h - cut - lift;
+    for (const col of [0, 2]) {
+      const sx = col * w;
+      g.drawImage(img, sx, top + lift, w, cut, sx, top, w, cut);
+      if (lo > 0) g.drawImage(img, sx, top + cut + lift, lo, below, sx, top + cut, lo, below);
+      if (hi < w - 1) g.drawImage(img, sx + hi + 1, top + cut + lift, w - 1 - hi, below, sx + hi + 1, top + cut, w - 1 - hi, below);
+      g.drawImage(img, w + lo, top + cut, hi - lo + 1, h - cut, sx + lo, top + cut, hi - lo + 1, h - cut);
+    }
+  }
+  attackSheets.set(img, sheet);
+  return sheet;
+}
+
+// Draw one w by h frame of a sheet at SCALE with its top left at (dx, dy).
+//   mirror: flipped left to right
+//   flash:  whitened, for a sprite that has just been hit
+function drawFrame(img, sx, sy, w, h, dx, dy, mirror, flash) {
+  if (flash) {
+    scratch.width = w;    // setting the size also clears it
+    scratch.height = h;
+    scratchCtx.drawImage(img, sx, sy, w, h, 0, 0, w, h);
+    scratchCtx.globalCompositeOperation = 'source-atop';   // paint only where the sprite is
+    scratchCtx.fillStyle = FLASH_COLOR;
+    scratchCtx.fillRect(0, 0, w, h);
+    img = scratch;
+    sx = 0;
+    sy = 0;
+  }
+  if (mirror) {
+    ctx.save();
+    ctx.translate(dx + w * SCALE, dy);
+    ctx.scale(-1, 1);
+    ctx.drawImage(img, sx, sy, w, h, 0, 0, w * SCALE, h * SCALE);
+    ctx.restore();
+  } else {
+    ctx.drawImage(img, sx, sy, w, h, dx, dy, w * SCALE, h * SCALE);
+  }
+}
+
+// Sheet row for a facing: 0=up(N), 1=right(E), 2=down(S), 3=left(W). Standing still with no facing looks south.
+function facingRow(faceX, faceY) {
+  if (faceX === 0 && faceY === 0) return 2;
+  if (Math.abs(faceX) > Math.abs(faceY)) return faceX > 0 ? 1 : 3;
+  return faceY > 0 ? 0 : 2;
+}
+
+// Draw one creature. (footX, footY) is the screen point its feet stand on.
+//   dart:  what lungeOf() gave for it if it is attacking at this moment, else null
+//   flash: true if it has just been hit
+function drawCreature(c, pos, entry, img, footX, footY, nowMs, dart, flash) {
+  const f = creatureArt.formats[entry.format];
+  const w = f.frameWidth, h = f.frameHeight;
+  const dx = Math.round(footX - w * SCALE / 2), dy = Math.round(footY - h * SCALE);
+  if (entry.format === 'bob') {
+    // Two frames of one pose: keep bobbing, and mirror it to look the other way.
+    // Its attack is the dart alone.
+    const frame = Math.floor((nowMs + c.seed % 1000) / BOB_MS) % 2;
+    const mirror = (entry.faces === 'left' && pos.faceX > 0) || (entry.faces === 'right' && pos.faceX < 0);
+    drawFrame(img, frame * w, 0, w, h, dx, dy, mirror, flash);
+  } else if (dart) {
+    // Attacking: the arms swing while the feet stay planted
+    drawFrame(attackSheet(img, w, h), dart.arm * w, facingRow(pos.faceX, pos.faceY) * h, w, h, dx, dy, false, flash);
+  } else {
+    // Walk sheet like the player's; the big ones are drawn at the same scale, just from larger frames
+    const frame = pos.moving ? Math.floor((nowMs + c.seed % 1000) / ANIM_MS) % f.columns : 1;
+    drawFrame(img, frame * w, facingRow(pos.faceX, pos.faceY) * h, w, h, dx, dy, false, flash);
+  }
+}
+
+function render() {
+  const vw = canvas.width;
+  const vh = canvas.height;
+  ctx.clearRect(0, 0, vw, vh);
+  ctx.imageSmoothingEnabled = false;
+
+  if (!cameraPos) {
+    ctx.fillStyle = '#112';
+    ctx.fillRect(0, 0, vw, vh);
+    ctx.fillStyle = '#aaf';
+    ctx.font = '16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('Waiting for GPS...', vw / 2, vh / 2);
+    return;
+  }
+
+  const halfW = Math.ceil(vw / PX_PER_TILE / 2) + 1;
+  const halfH = Math.ceil(vh / PX_PER_TILE / 2) + 1;
+  const camX = Math.round(cameraPos.x);
+  const camY = Math.round(cameraPos.y);
+
+  const sheetsReady = images.kenney && images.snow;
+  const CH = WorldGen.CHUNK;
+  let chunk = null, chunkX = NaN, chunkY = NaN;
+
+  // Draw terrain tiles, top row first so tall sprites overlap the row behind them
+  for (let dy = -halfH; dy <= halfH && sheetsReady; dy++) {
+    for (let dx = -halfW; dx <= halfW; dx++) {
+      const wx = camX + dx;
+      const wy = camY - dy; // screen Y is inverted
+
+      // Whole pixels, so neighboring tiles and stacked sprite halves meet without seams
+      const sx = Math.round((dx - (cameraPos.x - camX)) * PX_PER_TILE + vw / 2 - PX_PER_TILE / 2);
+      const sy = Math.round((dy - (camY - cameraPos.y)) * PX_PER_TILE + vh / 2 - PX_PER_TILE / 2);
+
+      const kx = Math.floor(wx / CH), ky = Math.floor(wy / CH);
+      if (kx !== chunkX || ky !== chunkY) {
+        chunk = world.chunk(kx, ky);
+        chunkX = kx;
+        chunkY = ky;
+      }
+      const i = (wy - ky * CH) * CH + (wx - kx * CH);
+      const fam = chunk.fam[i], under = chunk.under[i], edge = chunk.edge[i], variant = chunk.variant[i];
+
+      // Ground: plain fill, or the neighboring ground with a shaped edge piece over it
+      if (under >= 0) {
+        const u = FILL[under][variant % FILL[under].length];
+        ctx.drawImage(images[u.sheet], u.sx, u.sy, 16, 16, sx, sy, PX_PER_TILE, PX_PER_TILE);
+      }
+      const g = edge === WorldGen.EDGE_FILL ? FILL[fam][variant % FILL[fam].length] : EDGE[fam][edge];
+      ctx.drawImage(images[g.sheet], g.sx, g.sy, 16, 16, sx, sy, PX_PER_TILE, PX_PER_TILE);
+
+      // Decoration
+      const sprites = DECOR[chunk.decor[i]];
+      if (sprites) {
+        const d = sprites[chunk.pick[i] % sprites.length];
+        ctx.drawImage(images[d.sheet], d.sx, d.sy, 16, 16, sx, sy, PX_PER_TILE, PX_PER_TILE);
+        if (d.top) {
+          ctx.drawImage(images[d.top.sheet], d.top.sx, d.top.sy, 16, 16, sx, sy - PX_PER_TILE, PX_PER_TILE, PX_PER_TILE);
+        }
+      }
+    }
+  }
+
+  // The leash: how far the joystick can take the character from the GPS position
+  const leash = gpsAnchor && {
+    x: (gpsAnchor.x - cameraPos.x) * PX_PER_TILE + vw / 2,
+    y: (cameraPos.y - gpsAnchor.y) * PX_PER_TILE + vh / 2,
+    r: MOVE_RADIUS * PX_PER_TILE,
+  };
+  if (leash) {
+    ctx.beginPath();
+    ctx.arc(leash.x, leash.y, leash.r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(100, 150, 255, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 8]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Shade the ground outside the leash, which the character cannot reach.
+  // Skipped while the whole screen is inside it, which is most of the time.
+  // It goes under the character and the creatures, so that the character is
+  // not half in shadow when standing at the edge.
+  if (leash) {
+    const farX = Math.max(leash.x, vw - leash.x), farY = Math.max(leash.y, vh - leash.y);
+    if (Math.hypot(farX, farY) > leash.r) {
+      ctx.beginPath();
+      ctx.rect(0, 0, vw, vh);
+      ctx.arc(leash.x, leash.y, leash.r, 0, Math.PI * 2);
+      ctx.fillStyle = SHADE_COLOR;
+      ctx.fill('evenodd');
+    }
+  }
+
+  // Draw the character and the creatures, the ones further north first so
+  // that whoever stands in front overlaps whoever stands behind
+  const nowMs = Date.now();
+  const fxNow = performance.now();   // the clock that fight effects run on
+  const actors = [];
+  if (images.character && charPos) actors.push({ y: charPos.y, player: true });
+  if (creatureArt) {
+    for (const view of creatureViews) {
+      const entry = artFor(view.c);
+      const img = entry && creatureImage(entry);
+      if (img) actors.push({ y: view.pos.y, view, entry, img });
+    }
+  }
+  actors.sort((a, b) => b.y - a.y);
+  for (const a of actors) {
+    if (a.player) {
+      // Attacking, the character darts at its target with its arms swinging; knocked out, it is faint
+      const dart = lungeOf('player', fxNow);
+      const screenX = (charPos.x + (dart ? dart.x : 0) - cameraPos.x) * PX_PER_TILE + vw / 2 - (CHAR_W * SCALE) / 2;
+      const screenY = (cameraPos.y - charPos.y - (dart ? dart.y : 0)) * PX_PER_TILE + vh / 2 - (CHAR_H * SCALE) / 2;
+      if (player.out) ctx.globalAlpha = OUT_ALPHA;
+      drawFrame(dart ? attackSheet(images.character, CHAR_W, CHAR_H) : images.character,
+        (dart ? dart.arm : charFrame) * CHAR_W, charDir * CHAR_H, CHAR_W, CHAR_H, screenX, screenY, false, flashing('player', fxNow));
+      ctx.globalAlpha = 1;
+    } else {
+      const view = a.view;
+      const foot = creatureFoot(view.pos);
+      if (foot.x < -200 || foot.x > vw + 200 || foot.y < -100 || foot.y > vh + 300) continue;
+      // A ring at the feet of a creature close enough to meet; brighter for the one being met
+      const active = meeting !== null && meeting.id === view.c.id;
+      if (!view.out && (active || Math.hypot(view.pos.x - charPos.x, view.pos.y - charPos.y) <= MEET_REACH)) {
+        ctx.beginPath();
+        ctx.ellipse(foot.x, foot.y - 4, 22, 9, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = active ? '#fd5' : 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      if (view.out) ctx.globalAlpha = FADED_ALPHA;
+      const dart = lungeOf(view.c.id, fxNow);
+      drawCreature(view.c, view.pos, a.entry, a.img,
+        foot.x + (dart ? dart.x * PX_PER_TILE : 0), foot.y - (dart ? dart.y * PX_PER_TILE : 0), nowMs,
+        dart, flashing(view.c.id, fxNow));
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  drawNumbers(vw, vh, fxNow);
+  drawSiteLabels(vw, vh);
+  drawCompass(vw, vh);
+  drawMeeting(vw, vh);
+  drawHud(vw);
+  drawBanner(vw);
+
+  // Draw virtual joystick indicator
+  if (touchOrigin) {
+    ctx.beginPath();
+    ctx.arc(touchOrigin.x, touchOrigin.y, 60, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Knob
+    ctx.beginPath();
+    ctx.arc(touchOrigin.x + touchVec.x * 60, touchOrigin.y - touchVec.y * 60, 16, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.fill();
+  }
+
+  // Debug info
+  if (charPos) {
+    const lat = (charPos.y / GEO_SCALE).toFixed(5);
+    const lon = (charPos.x / GEO_SCALE).toFixed(5);
+    const cell = lookupWorld(charPos.x, charPos.y);
+    const tLat = Math.floor(charPos.y / GEO_SCALE);
+    const tLon = Math.floor(charPos.x / GEO_SCALE);
+    debugEl.innerHTML = `${lat}°N, ${Math.abs(lon)}°W<br>` +
+      `${TERRAIN_NAMES[cell.ter]} | Pop ${cell.pop}<br>` +
+      `Quad: ${tileName(tLat, tLon)} | Tiles: ${Object.keys(binCache).length}<br>` +
+      `Creatures near: ${nearbyCreatures.length}<br>` +
+      screenDebugText() + '<br>' +
+      gpsDebugText();
+  }
+}
+
+// ============================================================
+// RESIZE
+// ============================================================
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+
+// ============================================================
+// GAME LOOP
+// ============================================================
+let lastTime = 0;
+function loop(timestamp) {
+  const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
+  lastTime = timestamp;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ============================================================
+// INIT
+// ============================================================
+async function init() {
+  resize();
+
+  await Promise.all([
+    loadImg('kenney', 'tiles/Kenney.png'),
+    loadImg('snow', 'tiles/Snow.png'),
+    loadImg('character', '../sprites/base/human/base-f-light.png'),
+    loadCreatureArt(),
+  ]);
+
+  initGPS();
+
+  // Start immediately with fallback if GPS takes too long
+  setTimeout(() => { if (!gpsAnchor) useFallback(); }, 3000);
+
+  requestAnimationFrame(loop);
+}
+
+init();
+</script>
+</body>
+</html>

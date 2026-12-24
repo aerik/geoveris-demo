@@ -1,0 +1,550 @@
+/**
+ * Geoveris world generator (prototype).
+ *
+ * Turns coarse geodata (one terrain and one population value per ~464 m cell)
+ * into 1 m tiles. Everything is a pure function of tile coordinates, so every
+ * player computes the same world and nothing is stored.
+ *
+ * This file has no drawing code. It says what each tile is (ground family,
+ * edge shape, decoration); the page decides which sprites show that.
+ *
+ * Portability: results use only 32-bit integer math plus + - * / and
+ * Math.floor on doubles. No sin, cos or pow, whose last bits can differ
+ * between engines. Keep it that way so a server or another client agrees
+ * exactly.
+ *
+ * Coordinates: integer tiles, x grows east, y grows north.
+ *
+ * Works as a plain browser script (global WorldGen) and with Node require().
+ */
+(function (root) {
+'use strict';
+
+// ============================================================
+// CONSTANTS
+// ============================================================
+const CHUNK = 16;          // tiles per chunk side
+const COARSE = 2;          // ground is decided per 2x2 block of tiles (see EDGES below)
+const MAX_CHUNKS = 256;    // cached chunks before the oldest is dropped
+
+const WARP_SCALE = 64;     // tiles; wavelength of the wobble on geodata cell borders
+const WARP_AMP = 48;       // tiles; how far a cell border can be pushed
+const PATCH_SCALE = 32;    // tiles; typical size of ground patches
+const WEAR_SCALE = 20;     // tiles; typical size of worn ground near people
+const GROVE_SCALE = 26;    // tiles; typical size of groves and clearings
+
+const SITE_GRID = 200;     // tiles; the world is cut into squares this size, at most one site in each
+const SITE_MARGIN = 30;    // tiles; a site's center keeps this far from the edge of its square,
+                           // which is more than any site radius, so a site never leaves its square
+const MAX_SITES = 4096;    // cached squares before the oldest is dropped
+
+// Hash channels. Each use of the hash gets its own, so the patterns are unrelated.
+const S_WARP_X = 11, S_WARP_Y = 12, S_GROVE = 30, S_PATCH = 40, S_DECOR = 50,
+      S_PICK = 51, S_VARIANT = 52, S_WEAR = 60, S_QUANTILE = 999,
+      S_SITE = 70, S_SITE_X = 71, S_SITE_Y = 72, S_SITE_SIZE = 73, S_SITE_NAME = 74,
+      S_SITE_EDGE = 75, S_SITE_ITEM = 76;
+
+// Ground families. A family's position here is its number in chunk data and
+// in the hash channels, so do not reorder this list: that would reshuffle the world.
+const FAMILIES = ['deep', 'water', 'snow', 'grass', 'sand', 'dirt', 'meadow', 'stone'];
+const HAS_EDGES = [false, false, true, false, true, true, true, true];
+const F = {};
+FAMILIES.forEach((name, i) => { F[name] = i; });
+
+// Which ground lies on top where two families meet, lowest first. The higher
+// one is drawn over the other with a shaped edge, if it has edge art (HAS_EDGES).
+// Snow lies on everything.
+const LAYERS = ['deep', 'water', 'grass', 'sand', 'dirt', 'meadow', 'stone', 'snow'];
+const RANK = FAMILIES.map(name => LAYERS.indexOf(name));
+
+// EDGES
+// Edge codes 0-8 are a position in a 3x3 patch, row * 3 + col, with row 0 on
+// the north side: 0 is the north-west corner piece, 4 the interior, 8 the
+// south-east corner piece. Codes 9-12 are interior tiles with one corner cut
+// out, for where two straight edges meet on the inside.
+// Because ground is decided per 2x2 block, a region is never one tile wide,
+// so these 13 shapes cover every case.
+const EDGE_FILL = 4;
+const EDGE_HOLE_SE = 9, EDGE_HOLE_SW = 10, EDGE_HOLE_NE = 11, EDGE_HOLE_NW = 12;
+
+// Decorations. A tile stores an index into this list (0 = none).
+const DECOR_KEYS = ['', 'roundTrees', 'darkRoundTrees', 'pines', 'darkPines', 'deadTrees',
+  'bushes', 'darkBushes', 'plants', 'flowers', 'scrub', 'brownRocks', 'mossyBrownRocks',
+  'grayRocks', 'mossyGrayRocks', 'rubble', 'grassStones', 'waterRocks',
+  // Site structures. A tent is four tiles: NW and NE on the north row, SW and SE below.
+  'signpost', 'tentGreenNW', 'tentGreenNE', 'tentGreenSW', 'tentGreenSE',
+  'tentCreamNW', 'tentCreamNE', 'tentCreamSW', 'tentCreamSE', 'caveLeft', 'caveRight'];
+const D = {};
+DECOR_KEYS.forEach((name, i) => { D[name] = i; });
+// These cover the whole tile, so they only go on plain interior ground
+const FULL_TILE_DECOR = [D.rubble, D.grassStones, D.waterRocks];
+
+// ============================================================
+// TERRAIN TYPES
+// What each of the 16 geodata terrain types is made of.
+//   ground:  the main ground family
+//   patches: other ground mixed in, [family, cover] with cover the rough share of area
+//   trees:   chance of a tree per tile of grass or meadow, before groves and population
+//   kind:    'round', 'pine' or 'mixed'
+//   rocks:   chance of a rock per tile
+//   flowers: chance of a flower per tile of grass
+//   arid:    dry scrub instead of green plants on dirt and sand
+// ============================================================
+const TERRAIN = [
+  /*  0 Deep ocean       */ { ground: 'deep',   patches: [] },
+  /*  1 Shallow water    */ { ground: 'water',  patches: [['sand', 0.05]] },
+  /*  2 Tidal flat       */ { ground: 'sand',   patches: [['water', 0.12], ['grass', 0.15]], rocks: 0.01 },
+  /*  3 Flatlands        */ { ground: 'grass',  patches: [['meadow', 0.22], ['dirt', 0.04]], trees: 0.03, kind: 'round', rocks: 0.004, flowers: 0.02 },
+  /*  4 Plains           */ { ground: 'grass',  patches: [['meadow', 0.15], ['dirt', 0.05]], trees: 0.015, kind: 'round', rocks: 0.004, flowers: 0.03 },
+  /*  5 High plains      */ { ground: 'grass',  patches: [['dirt', 0.12], ['meadow', 0.08]], trees: 0.005, kind: 'round', rocks: 0.012, flowers: 0.008 },
+  /*  6 Plateau          */ { ground: 'dirt',   patches: [['stone', 0.12], ['sand', 0.15]], rocks: 0.02, arid: true },
+  /*  7 Rolling hills    */ { ground: 'meadow', patches: [['grass', 0.20], ['dirt', 0.04]], trees: 0.10, kind: 'round', rocks: 0.004, flowers: 0.02 },
+  /*  8 Foothills        */ { ground: 'meadow', patches: [['stone', 0.08], ['grass', 0.12], ['dirt', 0.05]], trees: 0.08, kind: 'mixed', rocks: 0.02, flowers: 0.01 },
+  /*  9 Rugged lowlands  */ { ground: 'dirt',   patches: [['stone', 0.22], ['meadow', 0.10]], trees: 0.03, kind: 'mixed', rocks: 0.06 },
+  /* 10 Mountain valleys */ { ground: 'meadow', patches: [['stone', 0.10], ['grass', 0.10]], trees: 0.10, kind: 'pine', rocks: 0.02, flowers: 0.01 },
+  /* 11 Rugged mountains */ { ground: 'stone',  patches: [['meadow', 0.15], ['dirt', 0.08]], trees: 0.06, kind: 'pine', rocks: 0.05 },
+  /* 12 Alpine meadow    */ { ground: 'grass',  patches: [['stone', 0.12], ['meadow', 0.15]], trees: 0.01, kind: 'pine', rocks: 0.03, flowers: 0.06 },
+  /* 13 Alpine slopes    */ { ground: 'stone',  patches: [['snow', 0.18], ['meadow', 0.06]], trees: 0.01, kind: 'pine', rocks: 0.08 },
+  /* 14 Extreme peaks    */ { ground: 'snow',   patches: [['stone', 0.28]], rocks: 0.05 },
+  /* 15 Impassable       */ { ground: 'stone',  patches: [['snow', 0.10]], rocks: 0.30 },
+];
+
+// ============================================================
+// HASH AND NOISE
+// ============================================================
+
+// Deterministic hash of two integers and a channel, in [0, 1).
+// 32-bit integer math only, so any language can reproduce it exactly.
+function hash(x, y, s) {
+  let h = (s | 0) ^ 0x9E3779B9;
+  h = Math.imul(h ^ (x | 0), 0x85EBCA6B); h ^= h >>> 13;
+  h = Math.imul(h ^ (y | 0), 0xC2B2AE35); h ^= h >>> 16;
+  h = Math.imul(h, 0x27D4EB2F); h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+// Smooth noise in [0, 1): random values on a grid `scale` tiles apart, blended between
+function vnoise(x, y, scale, s) {
+  const fx = x / scale, fy = y / scale;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy);
+  let tx = fx - x0, ty = fy - y0;
+  tx = tx * tx * (3 - 2 * tx);
+  ty = ty * ty * (3 - 2 * ty);
+  const a = hash(x0, y0, s), b = hash(x0 + 1, y0, s);
+  const c = hash(x0, y0 + 1, s), d = hash(x0 + 1, y0 + 1, s);
+  const top = a + (b - a) * tx;
+  return top + (c + (d - c) * tx - top) * ty;
+}
+
+// Two layers of vnoise: broad shapes with finer detail on top
+function fnoise(x, y, scale, s) {
+  return (vnoise(x, y, scale, s) * 2 + vnoise(x, y, scale / 2.3, s + 1)) / 3;
+}
+
+// fnoise values bunch up around 0.5, so "above 0.8" is not "20% of the area".
+// This table of sorted samples turns a wanted share of area into the noise
+// level that gives it. The sample points are fixed, so it is the same everywhere.
+const QUANTILES = (function () {
+  const n = 64, vals = new Float64Array(n * n);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++)
+      vals[j * n + i] = fnoise(i * 37.31, j * 53.77, 10, S_QUANTILE);
+  vals.sort();
+  return vals;
+})();
+
+// Noise level that is exceeded over about `cover` (0-1) of the area
+function coverThreshold(cover) {
+  if (cover <= 0) return 2;
+  const i = Math.floor((1 - cover) * QUANTILES.length);
+  return QUANTILES[Math.max(0, Math.min(QUANTILES.length - 1, i))];
+}
+
+// ============================================================
+// POPULATION
+// ============================================================
+
+// 0 in the wild, rising to 1 in dense places. Population bucket is 0-15.
+function development(pop) {
+  const d = (pop - 4) / 8;
+  return d < 0 ? 0 : d > 1 ? 1 : d;
+}
+
+// How much grows: lusher than normal in the wild, thinned out where people are
+function vegetationFactor(pop) {
+  if (pop <= 1) return 1.3;
+  return 1 - 0.75 * development(pop);
+}
+
+// ============================================================
+// DECORATION TABLE
+// For each terrain type and ground family: what can stand on a tile.
+// Entries are [chance, decor index, grows], where "grows" marks vegetation
+// that follows groves and population.
+// ============================================================
+function decorFor(t, fam) {
+  const trees = t.trees || 0, rocks = t.rocks || 0, flowers = t.flowers || 0;
+  const round = t.kind === 'round' || t.kind === 'mixed';
+  const pine = t.kind === 'pine' || t.kind === 'mixed';
+  const share = t.kind === 'mixed' ? 0.5 : 1;
+  const out = [];
+  const add = (chance, key, grows) => { if (chance > 0) out.push([chance, key, !!grows]); };
+
+  if (fam === F.grass) {
+    if (round) add(trees * share, D.roundTrees, true);
+    if (pine) add(trees * share, D.pines, true);
+    add(0.025, D.bushes, true);
+    add(0.04, D.plants, true);
+    add(flowers, D.flowers, true);
+    add(rocks * 0.5, D.grassStones, false);
+    add(rocks * 0.5, D.mossyGrayRocks, false);
+  } else if (fam === F.meadow) {
+    // Light green trees and bushes all but vanish on meadow, so only dark ones here
+    if (round) add(trees * share, D.darkRoundTrees, true);
+    if (pine) add(trees * share, D.darkPines, true);
+    add(0.03, D.darkBushes, true);
+    add(0.02, D.plants, true);
+    add(rocks, D.mossyGrayRocks, false);
+  } else if (fam === F.dirt) {
+    add(t.arid ? 0.02 : 0.01, t.arid ? D.scrub : D.plants, true);
+    add(0.01 + rocks * 0.6, D.brownRocks, false);
+    add(rocks * 0.4, D.mossyBrownRocks, false);
+    add(0.006, D.deadTrees, false);
+  } else if (fam === F.stone) {
+    // Gray rocks are the same gray as stone ground, so brown and mossy ones here
+    add(0.06 + rocks, D.rubble, false);
+    add(0.02 + rocks * 0.5, D.brownRocks, false);
+    add(0.02, D.mossyGrayRocks, false);
+    add(trees * 0.15, D.darkPines, true);
+  } else if (fam === F.sand) {
+    add(0.008, D.brownRocks, false);
+    add(t.arid ? 0.012 : 0.008, t.arid ? D.scrub : D.plants, true);
+  } else if (fam === F.snow) {
+    add(0.04, D.grayRocks, false);
+    add(0.015, D.brownRocks, false);
+  } else if (fam === F.water) {
+    add(0.004, D.waterRocks, false);
+  }
+  return out;
+}
+
+const DECOR_TABLE = [];
+for (let ter = 0; ter < TERRAIN.length; ter++)
+  for (let fam = 0; fam < FAMILIES.length; fam++)
+    DECOR_TABLE.push(decorFor(TERRAIN[ter], fam));
+
+// Patch thresholds per terrain, worked out once
+const PATCHES = TERRAIN.map(t => t.patches.map(p => ({ fam: F[p[0]], level: coverThreshold(p[1]) })));
+const GROUND = TERRAIN.map(t => F[t.ground]);
+
+// ============================================================
+// SITES
+// Villages and caves, placed by hash. A site exists as a function of its grid
+// square: nothing is stored, and every player finds the same site in the same
+// place. Each one clears a patch of ground and stands a few structures on it.
+//   ground: the ground family of the clearing
+//   radius: [smallest, largest] clearing radius in tiles. Kept generous on
+//           purpose: GPS is only good to a few meters, so a site has to be
+//           easy to walk into.
+// ============================================================
+const SITE_TYPES = {
+  village: { ground: 'dirt',  radius: [9, 14] },
+  cave:    { ground: 'stone', radius: [6, 8] },
+};
+
+const VILLAGE_NAME_A = ['Ald', 'Ash', 'Brak', 'Bren', 'Cor', 'Dun', 'El', 'Fen', 'Gar', 'Hol', 'Ith', 'Kel',
+  'Lor', 'Mar', 'Nor', 'Oak', 'Pen', 'Rav', 'Sel', 'Stan', 'Thorn', 'Tor', 'Wil', 'Wyn'];
+const VILLAGE_NAME_B = ['brook', 'by', 'dale', 'field', 'ford', 'haven', 'holm', 'mere', 'moor', 'stead', 'ton', 'wick'];
+const CAVE_NAME_A = ['Black', 'Bone', 'Echo', 'Ember', 'Frost', 'Grim', 'Iron', 'Moss', 'Shadow', 'Storm', 'Whisper', 'Wolf'];
+const CAVE_NAME_B = ['Burrow', 'Cavern', 'Delve', 'Den', 'Grotto', 'Hollow', 'Maw', 'Pit'];
+
+// Structures are stored by their offset from the site center, packed into one number
+function itemKey(dx, dy) { return (dx + 64) * 128 + (dy + 64); }
+
+// The chance that a grid square holds each kind of site, from the geodata at its center.
+// More people and easier ground mean more villages; rough ground means more caves.
+function siteChances(ter, pop) {
+  const access = 1 - (ter - 2) / 13;
+  const people = pop / 8 < 0.15 ? 0.15 : pop / 8 > 1 ? 1 : pop / 8;
+  return { village: 0.05 + 0.30 * access * people, cave: 0.03 + 0.25 * (1 - access) };
+}
+
+function makeSite(gx, gy, type, x, y) {
+  const def = SITE_TYPES[type];
+  const radius = def.radius[0] + Math.floor(hash(gx, gy, S_SITE_SIZE) * (def.radius[1] - def.radius[0] + 1));
+  const pickName = (list, n) => list[Math.floor(hash(gx, gy, S_SITE_NAME + n) * list.length)];
+  const name = type === 'village'
+    ? pickName(VILLAGE_NAME_A, 0) + pickName(VILLAGE_NAME_B, 1)
+    : pickName(CAVE_NAME_A, 0) + ' ' + pickName(CAVE_NAME_B, 1);
+  const items = new Map();
+  // Deterministic stream of rolls for laying out this site
+  let n = 0;
+  const roll = () => hash(gx * 7919 + n++, gy, S_SITE_ITEM);
+
+  if (type === 'village') {
+    items.set(itemKey(0, 0), D.signpost);
+    // Tents: 2x2 tiles, away from the signpost, inside the clearing, not touching each other
+    const want = 3 + Math.floor(roll() * 3);
+    const tents = [];
+    const reach = radius - 3;
+    for (let tries = 0; tries < 60 && tents.length < want; tries++) {
+      const dx = Math.floor(roll() * (2 * reach + 1)) - reach;
+      const dy = Math.floor(roll() * (2 * reach + 1)) - reach;
+      const d2 = (dx + 1) * (dx + 1) + (dy + 1) * (dy + 1);
+      if (d2 < 9 || d2 > reach * reach) continue;
+      let clear = true;
+      for (const t of tents) if (Math.abs(t[0] - dx) < 3 && Math.abs(t[1] - dy) < 3) clear = false;
+      if (!clear) continue;
+      tents.push([dx, dy]);
+      const cream = roll() < 0.5;
+      items.set(itemKey(dx, dy + 1), cream ? D.tentCreamNW : D.tentGreenNW);
+      items.set(itemKey(dx + 1, dy + 1), cream ? D.tentCreamNE : D.tentGreenNE);
+      items.set(itemKey(dx, dy), cream ? D.tentCreamSW : D.tentGreenSW);
+      items.set(itemKey(dx + 1, dy), cream ? D.tentCreamSE : D.tentGreenSE);
+    }
+  } else {
+    // Cave mouth two tiles wide at the center, boulders around it, the approach from the south left open
+    items.set(itemKey(0, 0), D.caveLeft);
+    items.set(itemKey(1, 0), D.caveRight);
+    const want = 6 + Math.floor(roll() * 4);
+    let placed = 0;
+    for (let tries = 0; tries < 60 && placed < want; tries++) {
+      const dx = Math.floor(roll() * (2 * radius - 1)) - (radius - 1);
+      const dy = Math.floor(roll() * (2 * radius - 1)) - (radius - 1);
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 4 || d2 > (radius - 1) * (radius - 1)) continue;
+      if (dy < 0 && dx >= -1 && dx <= 2) continue;
+      if (items.has(itemKey(dx, dy))) continue;
+      items.set(itemKey(dx, dy), roll() < 0.5 ? D.brownRocks : D.mossyBrownRocks);
+      placed++;
+    }
+  }
+  return { id: gx + ',' + gy, type, name, x, y, radius, ground: F[def.ground], items };
+}
+
+// ============================================================
+// GENERATOR
+// lookup(wx, wy) must return { ter, pop, pending } for a tile, where pending
+// is true if the geodata for that spot has not loaded yet.
+// ============================================================
+function create(lookup) {
+  const chunks = new Map();
+  const sites = new Map();
+
+  // The site in grid square (gx, gy): a site object, null if the square is
+  // empty, or undefined if the geodata needed to decide has not loaded yet.
+  function siteAt(gx, gy) {
+    const key = gx + ',' + gy;
+    if (sites.has(key)) return sites.get(key);
+    const span = SITE_GRID - 2 * SITE_MARGIN;
+    const x = gx * SITE_GRID + SITE_MARGIN + Math.floor(hash(gx, gy, S_SITE_X) * span);
+    const y = gy * SITE_GRID + SITE_MARGIN + Math.floor(hash(gx, gy, S_SITE_Y) * span);
+    const cell = lookup(x, y);
+    if (cell.pending) return undefined;
+    let site = null;
+    if (cell.ter >= 2) {                       // no sites in open water
+      const chance = siteChances(cell.ter, cell.pop);
+      const roll = hash(gx, gy, S_SITE);
+      const type = roll < chance.village ? 'village' : roll < chance.village + chance.cave ? 'cave' : null;
+      if (type) site = makeSite(gx, gy, type, x, y);
+    }
+    sites.set(key, site);
+    if (sites.size > MAX_SITES) sites.delete(sites.keys().next().value);
+    return site;
+  }
+
+  // All known sites within `range` grid squares of a tile
+  function sitesNear(wx, wy, range) {
+    const gx0 = Math.floor(wx / SITE_GRID), gy0 = Math.floor(wy / SITE_GRID);
+    const found = [];
+    for (let gy = gy0 - range; gy <= gy0 + range; gy++)
+      for (let gx = gx0 - range; gx <= gx0 + range; gx++) {
+        const site = siteAt(gx, gy);
+        if (site) found.push(site);
+      }
+    return found;
+  }
+
+  // Geodata for a tile, read from a wobbled position so that the straight
+  // borders of the 464 m geodata cells come out as irregular ones
+  function sample(x, y) {
+    const wx = x + (fnoise(x, y, WARP_SCALE, S_WARP_X) - 0.5) * 2 * WARP_AMP;
+    const wy = y + (fnoise(x, y, WARP_SCALE, S_WARP_Y) - 0.5) * 2 * WARP_AMP;
+    return lookup(Math.floor(wx), Math.floor(wy));
+  }
+
+  // Ground family of the 2x2 tile block (cx, cy). Writes into `out`.
+  function coarse(cx, cy, out) {
+    const x = cx * COARSE + 1, y = cy * COARSE + 1;
+    const cell = sample(x, y);
+    const ter = cell.ter, pop = cell.pop;
+    let fam = GROUND[ter];
+
+    let patched = false;
+    // Worn ground where people are: bare dirt, more of it the denser the place
+    if (ter >= 2 && fam !== F.dirt) {
+      const wear = 0.20 * development(pop);
+      if (wear > 0 && fnoise(x, y, WEAR_SCALE, S_WEAR) > coverThreshold(wear)) {
+        fam = F.dirt;
+        patched = true;
+      }
+    }
+    // Natural patches. Each family has its own noise field, shared by all
+    // terrain types, so a patch carries on across a terrain border.
+    if (!patched) {
+      const patches = PATCHES[ter];
+      for (let i = 0; i < patches.length; i++) {
+        if (fnoise(x, y, PATCH_SCALE, S_PATCH + patches[i].fam * 2) > patches[i].level) {
+          fam = patches[i].fam;
+          break;
+        }
+      }
+    }
+
+    // A site clears its own ground. The edge of the clearing is slightly ragged.
+    let site = siteAt(Math.floor(x / SITE_GRID), Math.floor(y / SITE_GRID));
+    const siteUnknown = site === undefined;
+    if (site) {
+      const dx = x - site.x, dy = y - site.y;
+      const reach = site.radius * (0.85 + 0.3 * vnoise(x, y, 5, S_SITE_EDGE));
+      if (dx * dx + dy * dy < reach * reach) fam = site.ground;
+      else site = null;
+    }
+
+    out.fam = fam;
+    out.ter = ter;
+    out.pop = pop;
+    out.site = site || null;
+    out.pending = !!cell.pending || siteUnknown;
+  }
+
+  function build(kx, ky) {
+    const n = CHUNK / COARSE;      // blocks per chunk side
+    const g = n + 2;               // plus a one-block border, for neighbors
+    const cfam = new Int8Array(g * g), cter = new Uint8Array(g * g), cpop = new Uint8Array(g * g);
+    const csite = new Array(g * g);
+    const info = { fam: 0, ter: 0, pop: 0, site: null, pending: false };
+    let pending = false;
+    for (let j = 0; j < g; j++) {
+      for (let i = 0; i < g; i++) {
+        coarse(kx * n - 1 + i, ky * n - 1 + j, info);
+        cfam[j * g + i] = info.fam;
+        cter[j * g + i] = info.ter;
+        cpop[j * g + i] = info.pop;
+        csite[j * g + i] = info.site;
+        if (info.pending) pending = true;
+      }
+    }
+
+    const size = CHUNK * CHUNK;
+    const c = {
+      pending,
+      fam: new Int8Array(size),      // ground family index
+      under: new Int8Array(size),    // family showing through an edge piece, or -1
+      edge: new Uint8Array(size),    // edge code, EDGE_FILL for plain ground
+      variant: new Uint8Array(size), // 0-255, for picking between look-alike ground tiles
+      decor: new Uint8Array(size),   // index into DECOR_KEYS, 0 for none
+      pick: new Uint8Array(size),    // 0-255, for picking a sprite within the decor set
+      ter: new Uint8Array(size),
+      pop: new Uint8Array(size),
+    };
+
+    // Family of the tile at chunk-local (tx, ty); may reach one tile outside the chunk
+    const famAt = (tx, ty) => cfam[((ty >> 1) + 1) * g + (tx >> 1) + 1];
+
+    for (let ty = 0; ty < CHUNK; ty++) {
+      for (let tx = 0; tx < CHUNK; tx++) {
+        const i = ty * CHUNK + tx;
+        const wx = kx * CHUNK + tx, wy = ky * CHUNK + ty;
+        const ci = ((ty >> 1) + 1) * g + (tx >> 1) + 1;
+        const fam = cfam[ci], ter = cter[ci], pop = cpop[ci];
+
+        // Edge shape: a neighbor that lies lower (see LAYERS) counts as open ground
+        let edge = EDGE_FILL, under = -1;
+        if (HAS_EDGES[fam]) {
+          const rank = RANK[fam];
+          const fn = famAt(tx, ty + 1), fs = famAt(tx, ty - 1);
+          const fe = famAt(tx + 1, ty), fw = famAt(tx - 1, ty);
+          const col = RANK[fw] < rank ? 0 : RANK[fe] < rank ? 2 : 1;
+          const row = RANK[fn] < rank ? 0 : RANK[fs] < rank ? 2 : 1;
+          edge = row * 3 + col;
+          if (edge !== EDGE_FILL) {
+            under = row === 0 ? fn : row === 2 ? fs : col === 0 ? fw : fe;
+          } else {
+            const fnw = famAt(tx - 1, ty + 1), fne = famAt(tx + 1, ty + 1);
+            const fsw = famAt(tx - 1, ty - 1), fse = famAt(tx + 1, ty - 1);
+            if (RANK[fnw] < rank) { edge = EDGE_HOLE_NW; under = fnw; }
+            else if (RANK[fne] < rank) { edge = EDGE_HOLE_NE; under = fne; }
+            else if (RANK[fsw] < rank) { edge = EDGE_HOLE_SW; under = fsw; }
+            else if (RANK[fse] < rank) { edge = EDGE_HOLE_SE; under = fse; }
+          }
+        }
+
+        // Decoration: at most one per tile; each entry owns a slice of one roll.
+        // Inside a site clearing nothing grows; only the site's own structures stand there.
+        let decor = 0;
+        const site = csite[ci];
+        const list = DECOR_TABLE[ter * FAMILIES.length + fam];
+        if (site) {
+          decor = site.items.get(itemKey(wx - site.x, wy - site.y)) || 0;
+        } else if (list.length) {
+          const grove = fnoise(wx, wy, GROVE_SCALE, S_GROVE);
+          const lush = grove * grove * 3.6 * vegetationFactor(pop);
+          let roll = hash(wx, wy, S_DECOR);
+          for (let k = 0; k < list.length; k++) {
+            const chance = list[k][0] * (list[k][2] ? lush : 1);
+            if (roll < chance) {
+              const key = list[k][1];
+              if (edge === EDGE_FILL || FULL_TILE_DECOR.indexOf(key) < 0) decor = key;
+              break;
+            }
+            roll -= chance;
+          }
+        }
+
+        c.fam[i] = fam;
+        c.under[i] = under;
+        c.edge[i] = edge;
+        c.variant[i] = Math.floor(hash(wx, wy, S_VARIANT) * 256);
+        c.decor[i] = decor;
+        c.pick[i] = Math.floor(hash(wx, wy, S_PICK) * 256);
+        c.ter[i] = ter;
+        c.pop[i] = pop;
+      }
+    }
+    return c;
+  }
+
+  // The chunk holding tiles (kx * CHUNK .. +15, ky * CHUNK .. +15).
+  // Tile (tx, ty) within it is at index ty * CHUNK + tx.
+  function chunk(kx, ky) {
+    const key = kx + ',' + ky;
+    let c = chunks.get(key);
+    if (c) return c;
+    c = build(kx, ky);
+    // A chunk built before its geodata arrived is not kept, so it is redone next time
+    if (!c.pending) {
+      chunks.set(key, c);
+      if (chunks.size > MAX_CHUNKS) chunks.delete(chunks.keys().next().value);
+    }
+    return c;
+  }
+
+  return {
+    chunk,
+    siteAt,
+    sitesNear,
+    clear: () => { chunks.clear(); sites.clear(); },
+  };
+}
+
+const WorldGen = {
+  create, hash, vnoise, fnoise,
+  CHUNK, FAMILIES, HAS_EDGES, LAYERS, RANK, DECOR_KEYS, TERRAIN, SITE_GRID, SITE_TYPES, siteChances, itemKey,
+  EDGE_FILL, EDGE_HOLE_SE, EDGE_HOLE_SW, EDGE_HOLE_NE, EDGE_HOLE_NW,
+};
+
+if (typeof module !== 'undefined' && module.exports) module.exports = WorldGen;
+else root.WorldGen = WorldGen;
+
+})(typeof self !== 'undefined' ? self : this);
