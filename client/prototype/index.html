@@ -113,7 +113,8 @@ const TAP_MIN = 56;             // screen pixels; smallest tap target around a c
 const FIGHT_H = 196;            // screen pixels; height of the meeting panel during a fight
 const FIGHT_BTN_H = 34;         // screen pixels; height of the three buttons along its bottom
 const CHALLENGE_DIST = 2;       // tiles; an aggressive creature this close opens the meeting panel itself
-const PASS_MS = 300000;         // how long a creature leaves the player alone after being walked away from, backed off from or lost to
+const CHALLENGE_REACH = 4;      // tiles; a creature that came up to fight, or is fighting, lands its hit as the player steps beyond this
+const PASS_MS = 300000;        // how long a creature leaves the player alone after being walked away from, backed off from or lost to
 const DEFEAT_MS = 3600000;      // how long a beaten creature stays gone, on this device
 const HEAL_FULL_M = 150;        // real meters of walking that bring health from nothing to full
 const HEAL_STEP_M = 10;         // meters; walking is counted in stretches this long, so GPS wobble on the spot heals nothing
@@ -916,8 +917,14 @@ function updateCreatures(now, dt) {
       // An aggressive creature that has got this close has come to fight,
       // unless it has already had its hit and lost interest
       if (!meeting.fight && meeting.mood === 'aggressive' && dist <= CHALLENGE_DIST && !passed.has(meeting.id)) meeting.challenge = true;
-      // Walking away ends a meeting. A fight whose last blow is still being shown ends by itself.
-      if (dist > MEET_LEAVE && !(meeting.fight && meeting.fight.over)) leaveMeeting();
+      // Walking away ends a meeting. A creature that came up to fight, or is
+      // in a fight and has closed in, strikes as the player steps out of its
+      // reach, not from across the map. A fight started from further off has
+      // the longer distance until the creature gets there.
+      // A fight whose last blow is still being shown ends by itself.
+      if (meeting.fight && dist <= CHALLENGE_REACH) meeting.closedIn = true;
+      const leaveAt = (meeting.fight ? meeting.closedIn : meeting.challenge) ? CHALLENGE_REACH : MEET_LEAVE;
+      if (dist > leaveAt && !(meeting.fight && meeting.fight.over)) leaveMeeting();
     }
   }
 
@@ -1048,7 +1055,7 @@ function meet(view, challenge) {
   const t = Date.now() / 1000;
   meeting = { id: c.id, name, title: capitalize(name), mood: view.mood, level: c.level,
     text: CreatureGen.lineFor(c, t), isNew, canTalk: CreatureGen.canTalk(c, t), canFight: CreatureGen.canFight(c, t),
-    knows: null, told: 0, challenge, fight: null, foeHealth: 0, round: [] };
+    knows: null, told: 0, challenge, fight: null, closedIn: false, foeHealth: 0, round: [] };
 }
 
 // Stop dealing with the creature being met. Leaving a fight is backing off
@@ -1220,7 +1227,8 @@ function flashing(who, now) {
 
 // A tap or click at screen point (px, py) that was not on the fullscreen
 // button: press a button of the meeting panel, meet the creature there if it
-// is in reach, or otherwise end any meeting
+// is in reach, or otherwise end any meeting. A tap off the panel is the same
+// as its Leave button, or as Back off during a fight.
 function handleTap(px, py) {
   if (!charPos) return;
   if (meeting) {
@@ -1228,9 +1236,14 @@ function handleTap(px, py) {
     const onPanel = px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
     const on = (q) => px >= q.x - 3 && px <= q.x + q.w + 3 && py >= q.y - 3 && py <= q.y + q.h + 3;
     if (meeting.fight) {
-      // During a fight only its three buttons do anything, so a stray tap cannot end it
+      // During a fight: its three buttons, or a tap off the panel, which is
+      // backing off. A tap on the foe itself does nothing.
       const b = fightButtons(r);
-      if (onPanel) for (const choice of Combat.CHOICES) if (on(b[choice])) { fightChoice(choice, false); break; }
+      if (onPanel) { for (const choice of Combat.CHOICES) if (on(b[choice])) { fightChoice(choice, false); break; } }
+      else {
+        const foe = creatureAt(px, py);
+        if (!(foe && foe.c.id === meeting.id)) fightChoice('back', false);
+      }
       return;
     }
     if (onPanel) {
