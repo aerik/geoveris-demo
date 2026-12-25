@@ -277,6 +277,10 @@ function isPerson(art) { return art.indexOf('group:') === 0; }
 // Only people talk, and only when they feel friendly that day
 function canTalk(c, t) { return isPerson(c.art) && moodAt(c, t) === 'friendly'; }
 
+// Clerics heal, when they are in a mood to talk
+const HEALERS = [G('cleric-m'), G('cleric-f')];
+function canHeal(c, t) { return HEALERS.indexOf(c.art) >= 0 && canTalk(c, t); }
+
 // Anything can be fought, except a creature of a friendly kind (townsfolk,
 // travelers, sheep) that is not showing any hostility that day
 function canFight(c, t) {
@@ -627,7 +631,7 @@ function create(world) {
 }
 
 const CreatureGen = {
-  create, chances, moodAt, lineFor, nameOf, isPerson, canTalk, canFight,
+  create, chances, moodAt, lineFor, nameOf, isPerson, canTalk, canFight, canHeal,
   MOODS, MOOD_ODDS, TEMPERAMENT, NAMES, LINES, MAX_LEVEL, NOTICE, KEEP, GREET, CLOSE, CALM, ROAM,
   SPAWN_GRID, SPAWNS, FRIENDLY_ANYWHERE, RESIDENTS, TERRAIN_GROUP, MOVES, AQUATIC, ALL_ART, PLATINO_ODDS,
 };

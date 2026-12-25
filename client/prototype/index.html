@@ -976,7 +976,7 @@ function meetRect(vw, vh) {
 }
 
 // The buttons of the meeting panel, down its right side: Leave, and under it
-// the one other thing that can be done with this creature (talk or fight)
+// the one other thing that can be done with this creature (talk, heal or fight)
 function meetButtons(r) {
   const x = r.x + r.w - MEET_BTN_W - 8;
   return {
@@ -1029,6 +1029,23 @@ function talk() {
   }
 }
 
+// True if the player has anything for a healer to mend
+function hurt() {
+  return player.out || player.health < maxHealth();
+}
+
+// The cleric being met mends the player: full health, and back on their feet
+function receiveHealing() {
+  const max = maxHealth(), now = performance.now();
+  const gained = max - Math.floor(player.health);
+  player.health = max;
+  player.out = false;
+  savePlayer();
+  effects.push({ kind: 'number', text: '+' + gained, x: charPos.x, y: charPos.y, up: actorTop('player'),
+    good: true, start: now, end: now + NUMBER_MS });
+  meeting.text = `The ${meeting.name} lays a hand on you. Your wounds close.`;
+}
+
 function capitalize(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -1039,6 +1056,7 @@ function capitalize(text) {
 //   text               what it does or says
 //   isNew              true if it is the first of its kind the player has met
 //   canTalk, canFight  what the panel offers; never both
+//   canHeal            true for a healer willing to help; its Talk button reads Heal while the player is hurt
 //   knows, told        what it can tell, once asked, and how much of that it has said
 //   challenge          true once it has come up to the player to fight, so that leaving costs a hit
 //   fight              the state of the fight (see combat.js), or null
@@ -1055,6 +1073,7 @@ function meet(view, challenge) {
   const t = Date.now() / 1000;
   meeting = { id: c.id, name, title: capitalize(name), mood: view.mood, level: c.level,
     text: CreatureGen.lineFor(c, t), isNew, canTalk: CreatureGen.canTalk(c, t), canFight: CreatureGen.canFight(c, t),
+    canHeal: CreatureGen.canHeal(c, t),
     knows: null, told: 0, challenge, fight: null, closedIn: false, foeHealth: 0, round: [] };
 }
 
@@ -1249,6 +1268,7 @@ function handleTap(px, py) {
     if (onPanel) {
       const b = meetButtons(r);
       if (on(b.leave)) leaveMeeting();
+      else if (meeting.canHeal && hurt() && on(b.act)) receiveHealing();
       else if (meeting.canTalk && on(b.act)) talk();
       else if (meeting.canFight && !player.out && on(b.act)) startFight();
       return;   // anywhere else on the panel does nothing, so a near miss does not close it
@@ -1566,7 +1586,8 @@ function drawMeeting(vw, vh) {
   const buttons = meetButtons(panel);
   const fightOffered = meeting.canFight && !player.out;
   drawMeetButton(buttons.leave, 'Leave');
-  if (meeting.canTalk) drawMeetButton(buttons.act, 'Talk');
+  if (meeting.canHeal && hurt()) drawMeetButton(buttons.act, 'Heal');
+  else if (meeting.canTalk) drawMeetButton(buttons.act, 'Talk');
   else if (fightOffered) drawMeetButton(buttons.act, 'Fight');
 
   ctx.textAlign = 'left';
@@ -1688,7 +1709,7 @@ function drawNumbers(vw, vh, now) {
     const x = (e.x - cameraPos.x) * PX_PER_TILE + vw / 2;
     const y = (cameraPos.y - e.y) * PX_PER_TILE + vh / 2 - e.up - 6 - u * NUMBER_RISE;
     ctx.globalAlpha = u < 0.7 ? 1 : (1 - u) / 0.3;
-    outlinedText(e.text, x, y, e.hurt ? HURT_COLOR : '#fff');
+    outlinedText(e.text, x, y, e.hurt ? HURT_COLOR : e.good ? HEALTH_COLOR : '#fff');
   }
   ctx.globalAlpha = 1;
 }
