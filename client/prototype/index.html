@@ -25,7 +25,7 @@ canvas {
   z-index: 10;
   line-height: 1.4;
 }
-#about {
+#about, #remake {
   position: fixed;
   top: 50px;
   right: 4px;
@@ -37,15 +37,112 @@ canvas {
   text-decoration: none;
   z-index: 10;
 }
+#remake { top: 72px; }
+#remake[hidden] { display: none; }
+
+/* The screen where the player makes their character. It covers the game. */
+#builder {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: #0b0b1e;
+  color: #dde;
+  font: 13px monospace;
+  display: flex;
+  justify-content: center;
+}
+#builder[hidden] { display: none; }
+#builder-box {
+  width: 100%;
+  max-width: 460px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+#builder-top { display: flex; gap: 10px; }
+#builder-preview {
+  flex: none;
+  width: 96px;
+  height: 128px;
+  background: rgba(170, 170, 255, 0.12);
+  border: 1px solid #446;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#builder-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+#builder h1 { font: bold 16px monospace; color: #fd5; }
+#builder-name {
+  width: 100%;
+  font: 16px monospace;   /* 16px keeps phones from zooming in on it */
+  padding: 6px 8px;
+  color: #fff;
+  background: #151530;
+  border: 1px solid #558;
+  border-radius: 4px;
+}
+#builder button {
+  font: 13px monospace;
+  color: #dde;
+  background: #22224a;
+  border: 1px solid #558;
+  border-radius: 4px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+#builder-side div { display: flex; gap: 6px; }
+#builder-side div button { flex: 1; }
+#builder-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+#builder-tabs button { padding: 7px 9px; }
+#builder-tabs button.on { background: #fd5; border-color: #fd5; color: #000; }
+#builder-chosen { color: #aaf; font-size: 12px; min-height: 15px; }
+#builder-grid {
+  flex: 1;
+  overflow-y: auto;
+  touch-action: pan-y;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 6px;
+  align-content: start;
+}
+#builder-grid button { padding: 3px; background: #151530; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+#builder-grid .swatch { align-self: stretch; height: 8px; border-radius: 2px; }
+#builder-grid button.on { border-color: #fd5; background: #3a3560; }
+#builder-foot { display: flex; gap: 8px; }
+#builder-foot button { padding: 12px; }
+#builder-cancel[hidden] { display: none; }
+#builder #builder-done { flex: 1; background: #2a5a2a; border-color: #4a8a4a; color: #fff; font-weight: bold; }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 <div id="debug"></div>
 <a id="about" href="../../index.html">about / credits</a>
+<a id="remake" href="#" hidden>character</a>
+<div id="builder" hidden>
+  <div id="builder-box">
+    <div id="builder-top">
+      <canvas id="builder-preview" width="24" height="32" title="Tap to turn"></canvas>
+      <div id="builder-side">
+        <h1>Who are you?</h1>
+        <input id="builder-name" type="text" maxlength="16" placeholder="Name" autocomplete="off" autocapitalize="words" spellcheck="false">
+        <div><button id="builder-turn" type="button">Turn</button><button id="builder-random" type="button">Random</button></div>
+      </div>
+    </div>
+    <div id="builder-tabs"></div>
+    <div id="builder-chosen"></div>
+    <div id="builder-grid"></div>
+    <div id="builder-foot">
+      <button id="builder-cancel" type="button" hidden>Cancel</button>
+      <button id="builder-done" type="button">Begin</button>
+    </div>
+  </div>
+</div>
 <script src="worldgen.js"></script>
 <script src="creaturegen.js"></script>
 <script src="combat.js"></script>
+<script src="chargen.js"></script>
 <script>
 'use strict';
 
@@ -351,6 +448,278 @@ function creatureImage(entry) {
   img.src = SPRITE_PATH + entry.file;
   return null;
 }
+
+// ============================================================
+// THE PLAYER'S CHARACTER
+// chargen.js says what a character is made of. This draws it, keeps it on
+// the device, and runs the screen where it is made: a preview, a name, and
+// for each thing that can be chosen a grid of small pictures of the character
+// with that choice made.
+// ============================================================
+const CHARACTER_KEY = 'geoveris.character';   // localStorage key for the player's character
+const FRONT_ROW = 2;              // the row of a walk sheet that faces the player
+const BUILDER_TURNS = [2, 1, 0, 3];   // the order the preview turns in: front, right, back, left
+const BUILDER_WALK = [0, 1, 2, 1];    // frames of the preview's walk
+const BUILDER_ANIM_MS = 200;      // per frame, as in the game
+const THUMB_SCALE = 3;            // a whole figure in the grid is drawn this many times its size
+const HEAD_SCALE = 4;             // and a close-up of the head this many
+const HEAD_CROP = { x: 3, y: 0, w: 18, h: 18 };   // the part of a frame the head is in
+const TINTED_MAX = 150;           // recolored hair and beard sheets kept ready; the oldest are dropped beyond this
+
+let charGen = null;        // from chargen.js, once the sprite manifest has loaded; null if it would not load
+let character = null;      // the player's character, as chargen.js describes one
+let building = false;      // true while the builder is open; the game waits
+const partImages = new Map();   // sprite path -> promise of its image, or of null if it would not load
+const tintedParts = new Map();  // sprite path and color -> promise of the sprite recolored, as a canvas
+
+const builder = {
+  el: document.getElementById('builder'),
+  preview: document.getElementById('builder-preview'),
+  name: document.getElementById('builder-name'),
+  tabs: document.getElementById('builder-tabs'),
+  chosen: document.getElementById('builder-chosen'),
+  grid: document.getElementById('builder-grid'),
+  cancel: document.getElementById('builder-cancel'),
+  done: document.getElementById('builder-done'),
+  draft: null,             // the character being made
+  sheet: null,             // its walk sheet
+  tab: 'body',             // the slot whose choices are shown
+  thumbs: [],              // { option, button, canvas } for each choice shown
+  turn: 0,                 // index into BUILDER_TURNS
+  changes: 0,              // counts changes, so a slow picture of an older one is dropped
+  finish: null,            // called when the builder closes
+};
+
+async function loadCharacterArt() {
+  try {
+    const resp = await fetch(SPRITE_PATH + 'manifest.json');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    charGen = CharGen.create(await resp.json());
+  } catch (e) {
+    console.warn('Character parts did not load, so the plain body is used:', e.message);
+  }
+}
+
+function partImage(path) {
+  let loading = partImages.get(path);
+  if (!loading) {
+    loading = new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = SPRITE_PATH + path;
+    });
+    partImages.set(path, loading);
+  }
+  return loading;
+}
+
+// A hair or beard sheet in another color. tint: { id, ramp, keep } from
+// chargen.js. Every color of the sheet except those in `keep` (ties, ribbons
+// and such) is a shade of hair, and is swapped for a shade of the new color.
+function tintedPart(path, tint) {
+  const key = path + '|' + tint.id;
+  let loading = tintedParts.get(key);
+  if (loading) return loading;
+  loading = partImage(path).then(img => {
+    if (!img) return null;
+    const sheet = document.createElement('canvas');
+    sheet.width = img.width;
+    sheet.height = img.height;
+    const g = sheet.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const pixels = g.getImageData(0, 0, sheet.width, sheet.height), d = pixels.data;
+    const found = new Set();
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3]) found.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+    const swap = CharGen.shades([...found], tint.keep, tint.ramp);
+    for (let i = 0; i < d.length; i += 4) {
+      const to = d[i + 3] ? swap[(d[i] << 16) | (d[i + 1] << 8) | d[i + 2]] : undefined;
+      if (to === undefined) continue;
+      d[i] = to >> 16;
+      d[i + 1] = (to >> 8) & 255;
+      d[i + 2] = to & 255;
+    }
+    g.putImageData(pixels, 0, 0);
+    return sheet;
+  });
+  tintedParts.set(key, loading);
+  if (tintedParts.size > TINTED_MAX) tintedParts.delete(tintedParts.keys().next().value);
+  return loading;
+}
+
+// The parts of character `c`, loaded, bottom first
+async function partsOf(c) {
+  const parts = charGen.sheets(c).map(s => s.tint ? tintedPart(s.path, s.tint) : partImage(s.path));
+  return (await Promise.all(parts)).filter(Boolean);
+}
+
+// The walk sheet of character `c`: its parts drawn on top of each other.
+// Null if not even the body would load.
+async function composeSheet(c) {
+  const parts = await partsOf(c);
+  if (!parts.length) return null;
+  const sheet = document.createElement('canvas');
+  sheet.width = CHAR_W * 3;
+  sheet.height = CHAR_H * 4;
+  const g = sheet.getContext('2d');
+  for (const img of parts) g.drawImage(img, 0, 0);
+  return sheet;
+}
+
+function savedCharacter() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CHARACTER_KEY));
+    return saved && typeof saved === 'object' ? charGen.clean(saved) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Called once at the start: the character kept on this device, or, the first
+// time, the builder. Resolves when there is a character to play.
+async function chooseCharacter() {
+  if (!charGen) return;   // no parts: the plain body loaded as images.character stays
+  const remake = document.getElementById('remake');
+  remake.hidden = false;
+  remake.addEventListener('click', e => { e.preventDefault(); if (!building) openBuilder(false); });
+  const saved = savedCharacter();
+  if (!saved) return openBuilder(true);
+  character = saved;
+  const sheet = await composeSheet(saved);
+  if (sheet) images.character = sheet;
+}
+
+// Open the builder. first: true for a new player, who gets a character put
+// together by chance to start from and cannot cancel. Resolves when it closes.
+function openBuilder(first) {
+  building = true;
+  builder.draft = first ? charGen.random(Math.random) : Object.assign({}, character);
+  builder.name.value = first ? '' : character.name;
+  builder.cancel.hidden = first;
+  builder.done.textContent = first ? 'Begin' : 'Done';
+  builder.tab = 'body';
+  builder.turn = 0;
+  builder.sheet = null;
+  builder.el.hidden = false;
+  showBuilderTab();
+  requestAnimationFrame(drawBuilderPreview);
+  return new Promise(resolve => { builder.finish = resolve; });
+}
+
+// Close the builder. keep: true to play the character made, false to leave things as they were.
+async function closeBuilder(keep) {
+  if (!building) return;
+  if (keep) {
+    builder.draft.name = builder.name.value;
+    const made = charGen.clean(builder.draft);
+    const sheet = await composeSheet(made);
+    character = made;
+    if (sheet) images.character = sheet;
+    try {
+      localStorage.setItem(CHARACTER_KEY, JSON.stringify(character));
+    } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+  }
+  builder.el.hidden = true;
+  builder.thumbs = [];
+  builder.grid.textContent = '';
+  // Nothing typed or touched in the builder carries over into the game
+  for (const code in keys) delete keys[code];
+  touchOrigin = null;
+  touchVec = { x: 0, y: 0 };
+  lastTime = performance.now();
+  building = false;
+  if (builder.finish) builder.finish();
+  builder.finish = null;
+}
+
+// The draft has changed: draw it again, in the preview and in every small picture
+function builderChanged() {
+  const change = ++builder.changes;
+  const slot = charGen.slots.find(s => s.key === builder.tab);
+  const picked = charGen.options(slot.key, builder.draft).find(o => o.id === builder.draft[slot.key]);
+  builder.chosen.textContent = slot.label + ': ' + (picked ? picked.label : 'None');
+  composeSheet(builder.draft).then(sheet => { if (change === builder.changes) builder.sheet = sheet; });
+  for (const thumb of builder.thumbs) {
+    thumb.button.classList.toggle('on', thumb.option.id === builder.draft[slot.key]);
+    const look = charGen.change(builder.draft, slot.key, thumb.option.id);
+    partsOf(look).then(parts => {
+      if (change !== builder.changes) return;
+      const g = thumb.canvas.getContext('2d');
+      const crop = slot.head ? HEAD_CROP : { x: 0, y: 0, w: CHAR_W, h: CHAR_H };
+      g.clearRect(0, 0, crop.w, crop.h);
+      for (const img of parts) g.drawImage(img, CHAR_W + crop.x, FRONT_ROW * CHAR_H + crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+    });
+  }
+}
+
+// Show the choices of the slot in builder.tab
+function showBuilderTab() {
+  builder.tabs.textContent = '';
+  for (const slot of charGen.slots) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = slot.label;
+    if (slot.key === builder.tab) b.className = 'on';
+    b.addEventListener('click', () => { builder.tab = slot.key; showBuilderTab(); });
+    builder.tabs.appendChild(b);
+  }
+  const slot = charGen.slots.find(s => s.key === builder.tab);
+  const crop = slot.head ? HEAD_CROP : { x: 0, y: 0, w: CHAR_W, h: CHAR_H };
+  const scale = slot.head ? HEAD_SCALE : THUMB_SCALE;
+  builder.grid.textContent = '';
+  builder.grid.scrollTop = 0;
+  builder.thumbs = charGen.options(slot.key, builder.draft).map(option => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.title = option.label;
+    const canvas = document.createElement('canvas');
+    canvas.width = crop.w;
+    canvas.height = crop.h;
+    canvas.style.width = crop.w * scale + 'px';
+    canvas.style.height = crop.h * scale + 'px';
+    button.appendChild(canvas);
+    if (option.swatch) {   // a color: shown as itself too, since a head with no hair or beard shows none of it
+      const swatch = document.createElement('span');
+      swatch.className = 'swatch';
+      swatch.style.background = option.swatch;
+      button.appendChild(swatch);
+    }
+    button.addEventListener('click', () => {
+      builder.draft = charGen.change(builder.draft, slot.key, option.id);
+      builderChanged();
+    });
+    builder.grid.appendChild(button);
+    return { option, button, canvas };
+  });
+  builderChanged();
+}
+
+// The preview: the character walking on the spot, facing the way it was last turned
+function drawBuilderPreview(now) {
+  if (!building) return;
+  const g = builder.preview.getContext('2d');
+  g.clearRect(0, 0, CHAR_W, CHAR_H);
+  if (builder.sheet) {
+    const frame = BUILDER_WALK[Math.floor(now / BUILDER_ANIM_MS) % BUILDER_WALK.length];
+    g.drawImage(builder.sheet, frame * CHAR_W, BUILDER_TURNS[builder.turn] * CHAR_H, CHAR_W, CHAR_H, 0, 0, CHAR_W, CHAR_H);
+  }
+  requestAnimationFrame(drawBuilderPreview);
+}
+
+function turnBuilderPreview() {
+  builder.turn = (builder.turn + 1) % BUILDER_TURNS.length;
+}
+builder.preview.addEventListener('click', turnBuilderPreview);
+document.getElementById('builder-turn').addEventListener('click', turnBuilderPreview);
+document.getElementById('builder-random').addEventListener('click', () => {
+  builder.draft = charGen.random(Math.random, builder.draft);
+  showBuilderTab();
+});
+builder.done.addEventListener('click', () => closeBuilder(true));
+builder.cancel.addEventListener('click', () => closeBuilder(false));
+// Typing a name must not steer the character
+builder.name.addEventListener('keydown', e => e.stopPropagation());
+builder.name.addEventListener('keyup', e => e.stopPropagation());
 
 // ============================================================
 // GAME STATE
@@ -2018,8 +2387,11 @@ let lastTime = 0;
 function loop(timestamp) {
   const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
   lastTime = timestamp;
-  update(dt);
-  render();
+  // While the builder is open it covers the screen and the game waits
+  if (!building) {
+    update(dt);
+    render();
+  }
   requestAnimationFrame(loop);
 }
 
@@ -2032,9 +2404,13 @@ async function init() {
   await Promise.all([
     loadImg('kenney', 'tiles/Kenney.png'),
     loadImg('snow', 'tiles/Snow.png'),
-    loadImg('character', '../sprites/base/human/base-f-light.png'),
+    loadImg('character', '../sprites/base/human/base-f-light.png'),   // the plain body, used if the character parts will not load
     loadCreatureArt(),
+    loadCharacterArt(),
   ]);
+
+  // A new player makes a character before anything else, and before the browser asks for their location
+  await chooseCharacter();
 
   initGPS();
 

@@ -69,7 +69,9 @@ Last checked against the repository: 2026-12-23.
   - Original sprites by Cabbit: https://opengameart.org/node/24944
   - Additional sprites by diamonddmgirl: https://opengameart.org/node/67861
 - **Changes:** none. Copied and sorted into folders by `tools/build_sprite_manifest.py`.
-- **Used for:** the player character in the prototype and in `client/charbuilder.html`
+- **Used for:** the player's character. The prototype's character builder puts
+  it together from the bodies, heads, ears and eyes in `client/sprites/parts/`;
+  `client/charbuilder.html` is an older stand-alone builder.
 
 ### Cabbit Art Collection (outfits, people, creatures)
 
@@ -87,12 +89,16 @@ Last checked against the repository: 2026-12-23.
   - Cabbit: https://opengameart.org/node/24823, https://opengameart.org/node/50909,
     https://opengameart.org/node/72969
   - diamonddmgirl: https://opengameart.org/node/66147, https://opengameart.org/node/72198
-- **Changes:** none. Copied and sorted into folders by
+- **Changes:** the files are unchanged. Copied and sorted into folders by
   `tools/build_sprite_manifest.py` (outfits) and `tools/build_creatures.py`
-  (people and creatures).
-- **Used for:** character outfits in `client/charbuilder.html`. The people and
-  creatures are drawn by the prototype as human-sized enemies, townsfolk and
-  beasts.
+  (people and creatures). The prototype recolors the hair and beard sprites
+  while it runs, so that every style can be had in every hair color
+  (`client/prototype/chargen.js`); the colors used are taken from the hair
+  sprites themselves.
+- **Used for:** the hair and clothes of the player's character, chosen in the
+  prototype's character builder (and in the older `client/charbuilder.html`).
+  The people and creatures are drawn by the prototype as human-sized enemies,
+  townsfolk and beasts.
 
 ### Derived creatures (made from the Cabbit art above)
 

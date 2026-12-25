@@ -1,0 +1,2007 @@
+{
+  "spriteSize": {
+    "width": 24,
+    "height": 32
+  },
+  "sheetSize": {
+    "width": 72,
+    "height": 128
+  },
+  "sheetLayout": {
+    "cols": 3,
+    "rows": 4
+  },
+  "directions": [
+    "down",
+    "left",
+    "right",
+    "up"
+  ],
+  "framesPerDirection": 3,
+  "animationMs": 200,
+  "skinTones": [
+    "ash",
+    "black",
+    "brown",
+    "dark_ash",
+    "light",
+    "light_black",
+    "light_brown"
+  ],
+  "layerOrder": [
+    "body",
+    "head",
+    "ears",
+    "eyes",
+    "clothing",
+    "dress",
+    "hair",
+    "hat"
+  ],
+  "layers": {
+    "base_human": {
+      "path": "base/human",
+      "sprites": [
+        {
+          "file": "base-f-ash.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "base-f-black.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "base-f-brown.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "base-f-dark_ash.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "base-f-heavy-ash.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "base-f-heavy-black.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "base-f-heavy-brown.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "base-f-heavy-dark_ash.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "base-f-heavy-light.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "base-f-heavy-light_black.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "base-f-heavy-light_brown.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "base-f-light.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "base-f-light_black.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "base-f-light_brown.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "base-m-ash.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "base-m-black.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "base-m-brown.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "base-m-dark_ash.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "base-m-heavy-ash.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "base-m-heavy-black.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "base-m-heavy-brown.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "base-m-heavy-dark_ash.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "base-m-heavy-light.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "base-m-heavy-light_black.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "base-m-heavy-light_brown.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "base-m-heavy-tough-black.png",
+          "gender": "m",
+          "build": "heavy-tough",
+          "label": "Male, Heavy-Tough, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "base-m-heavy-tough-light.png",
+          "gender": "m",
+          "build": "heavy-tough",
+          "label": "Male, Heavy-Tough, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "base-m-light.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "base-m-light_black.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "base-m-light_brown.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "base-m-tough-black.png",
+          "gender": "m",
+          "build": "tough",
+          "label": "Male, Tough, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "base-m-tough-light.png",
+          "gender": "m",
+          "build": "tough",
+          "label": "Male, Tough, Light",
+          "skinTone": "light"
+        }
+      ],
+      "matchSkinTone": true
+    },
+    "base_elf": {
+      "path": "base/elf",
+      "sprites": [
+        {
+          "file": "elf-f-ash.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "elf-f-black.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "elf-f-brown.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "elf-f-dark_ash.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "elf-f-heavy-ash.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "elf-f-heavy-black.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "elf-f-heavy-brown.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "elf-f-heavy-dark_ash.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "elf-f-heavy-light.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "elf-f-heavy-light_black.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "elf-f-heavy-light_brown.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "elf-f-light.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "elf-f-light_black.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "elf-f-light_brown.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "elf-m-ash.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "elf-m-black.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "elf-m-brown.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "elf-m-dark_ash.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "elf-m-heavy-ash.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "elf-m-heavy-black.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "elf-m-heavy-brown.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "elf-m-heavy-dark_ash.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "elf-m-heavy-light.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "elf-m-heavy-light_black.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "elf-m-heavy-light_brown.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "elf-m-light.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "elf-m-light_black.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "elf-m-light_brown.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Light Brown",
+          "skinTone": "light_brown"
+        }
+      ],
+      "matchSkinTone": true
+    },
+    "body": {
+      "path": "parts/body",
+      "sprites": [
+        {
+          "file": "body-f-ash.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "body-f-black.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "body-f-brown.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "body-f-dark_ash.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "body-f-heavy-ash.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "body-f-heavy-black.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "body-f-heavy-brown.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "body-f-heavy-dark_ash.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "body-f-heavy-light.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "body-f-heavy-light_black.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "body-f-heavy-light_brown.png",
+          "gender": "f",
+          "build": "heavy",
+          "label": "Female, Heavy, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "body-f-light.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "body-f-light_black.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "body-f-light_brown.png",
+          "gender": "f",
+          "build": "slim",
+          "label": "Female, Slim, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "body-m-ash.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "body-m-black.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "body-m-brown.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "body-m-dark_ash.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "body-m-heavy-ash.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Ash",
+          "skinTone": "ash"
+        },
+        {
+          "file": "body-m-heavy-black.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "body-m-heavy-brown.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Brown",
+          "skinTone": "brown"
+        },
+        {
+          "file": "body-m-heavy-dark_ash.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Dark Ash",
+          "skinTone": "dark_ash"
+        },
+        {
+          "file": "body-m-heavy-light.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "body-m-heavy-light_black.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "body-m-heavy-light_brown.png",
+          "gender": "m",
+          "build": "heavy",
+          "label": "Male, Heavy, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "body-m-heavy-tough-black.png",
+          "gender": "m",
+          "build": "heavy-tough",
+          "label": "Male, Heavy-Tough, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "body-m-heavy-tough-light.png",
+          "gender": "m",
+          "build": "heavy-tough",
+          "label": "Male, Heavy-Tough, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "body-m-light.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Light",
+          "skinTone": "light"
+        },
+        {
+          "file": "body-m-light_black.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Light Black",
+          "skinTone": "light_black"
+        },
+        {
+          "file": "body-m-light_brown.png",
+          "gender": "m",
+          "build": "slim",
+          "label": "Male, Slim, Light Brown",
+          "skinTone": "light_brown"
+        },
+        {
+          "file": "body-m-tough-black.png",
+          "gender": "m",
+          "build": "tough",
+          "label": "Male, Tough, Black",
+          "skinTone": "black"
+        },
+        {
+          "file": "body-m-tough-light.png",
+          "gender": "m",
+          "build": "tough",
+          "label": "Male, Tough, Light",
+          "skinTone": "light"
+        }
+      ],
+      "matchSkinTone": true
+    },
+    "head": {
+      "path": "parts/head",
+      "sprites": [
+        {
+          "file": "head-ash.png",
+          "build": "slim",
+          "skinTone": "ash",
+          "label": "Slim, Ash"
+        },
+        {
+          "file": "head-black.png",
+          "build": "slim",
+          "skinTone": "black",
+          "label": "Slim, Black"
+        },
+        {
+          "file": "head-brown.png",
+          "build": "slim",
+          "skinTone": "brown",
+          "label": "Slim, Brown"
+        },
+        {
+          "file": "head-dark_ash.png",
+          "build": "slim",
+          "skinTone": "dark_ash",
+          "label": "Slim, Dark Ash"
+        },
+        {
+          "file": "head-heavy-ash.png",
+          "build": "heavy",
+          "skinTone": "ash",
+          "label": "Heavy, Ash"
+        },
+        {
+          "file": "head-heavy-black.png",
+          "build": "heavy",
+          "skinTone": "black",
+          "label": "Heavy, Black"
+        },
+        {
+          "file": "head-heavy-brown.png",
+          "build": "heavy",
+          "skinTone": "brown",
+          "label": "Heavy, Brown"
+        },
+        {
+          "file": "head-heavy-dark_ash.png",
+          "build": "heavy",
+          "skinTone": "dark_ash",
+          "label": "Heavy, Dark Ash"
+        },
+        {
+          "file": "head-heavy-light.png",
+          "build": "heavy",
+          "skinTone": "light",
+          "label": "Heavy, Light"
+        },
+        {
+          "file": "head-heavy-light_black.png",
+          "build": "heavy",
+          "skinTone": "light_black",
+          "label": "Heavy, Light Black"
+        },
+        {
+          "file": "head-heavy-light_brown.png",
+          "build": "heavy",
+          "skinTone": "light_brown",
+          "label": "Heavy, Light Brown"
+        },
+        {
+          "file": "head-light.png",
+          "build": "slim",
+          "skinTone": "light",
+          "label": "Slim, Light"
+        },
+        {
+          "file": "head-light_black.png",
+          "build": "slim",
+          "skinTone": "light_black",
+          "label": "Slim, Light Black"
+        },
+        {
+          "file": "head-light_brown.png",
+          "build": "slim",
+          "skinTone": "light_brown",
+          "label": "Slim, Light Brown"
+        }
+      ],
+      "matchSkinTone": true
+    },
+    "ears": {
+      "path": "parts/ears",
+      "sprites": [
+        {
+          "file": "ears-ash.png",
+          "earType": "regular",
+          "skinTone": "ash",
+          "label": "Regular, Ash"
+        },
+        {
+          "file": "ears-black.png",
+          "earType": "regular",
+          "skinTone": "black",
+          "label": "Regular, Black"
+        },
+        {
+          "file": "ears-brown.png",
+          "earType": "regular",
+          "skinTone": "brown",
+          "label": "Regular, Brown"
+        },
+        {
+          "file": "ears-dark_ash.png",
+          "earType": "regular",
+          "skinTone": "dark_ash",
+          "label": "Regular, Dark Ash"
+        },
+        {
+          "file": "ears-light.png",
+          "earType": "regular",
+          "skinTone": "light",
+          "label": "Regular, Light"
+        },
+        {
+          "file": "ears-light_black.png",
+          "earType": "regular",
+          "skinTone": "light_black",
+          "label": "Regular, Light Black"
+        },
+        {
+          "file": "ears-light_brown.png",
+          "earType": "regular",
+          "skinTone": "light_brown",
+          "label": "Regular, Light Brown"
+        },
+        {
+          "file": "ears_long-ash.png",
+          "earType": "long",
+          "skinTone": "ash",
+          "label": "Long (Elf), Ash"
+        },
+        {
+          "file": "ears_long-black.png",
+          "earType": "long",
+          "skinTone": "black",
+          "label": "Long (Elf), Black"
+        },
+        {
+          "file": "ears_long-brown.png",
+          "earType": "long",
+          "skinTone": "brown",
+          "label": "Long (Elf), Brown"
+        },
+        {
+          "file": "ears_long-dark_ash.png",
+          "earType": "long",
+          "skinTone": "dark_ash",
+          "label": "Long (Elf), Dark Ash"
+        },
+        {
+          "file": "ears_long-light.png",
+          "earType": "long",
+          "skinTone": "light",
+          "label": "Long (Elf), Light"
+        },
+        {
+          "file": "ears_long-light_black.png",
+          "earType": "long",
+          "skinTone": "light_black",
+          "label": "Long (Elf), Light Black"
+        },
+        {
+          "file": "ears_long-light_brown.png",
+          "earType": "long",
+          "skinTone": "light_brown",
+          "label": "Long (Elf), Light Brown"
+        }
+      ],
+      "matchSkinTone": true
+    },
+    "eyes": {
+      "path": "parts/eyes",
+      "sprites": [
+        {
+          "file": "eyes-001.png",
+          "color": "001",
+          "label": "001"
+        },
+        {
+          "file": "eyes-002.png",
+          "color": "002",
+          "label": "002"
+        },
+        {
+          "file": "eyes-003.png",
+          "color": "003",
+          "label": "003"
+        },
+        {
+          "file": "eyes-amber.png",
+          "color": "amber",
+          "label": "Amber"
+        },
+        {
+          "file": "eyes-amethyst.png",
+          "color": "amethyst",
+          "label": "Amethyst"
+        },
+        {
+          "file": "eyes-apple_green.png",
+          "color": "apple_green",
+          "label": "Apple Green"
+        },
+        {
+          "file": "eyes-aqua.png",
+          "color": "aqua",
+          "label": "Aqua"
+        },
+        {
+          "file": "eyes-auburn.png",
+          "color": "auburn",
+          "label": "Auburn"
+        },
+        {
+          "file": "eyes-azure.png",
+          "color": "azure",
+          "label": "Azure"
+        },
+        {
+          "file": "eyes-baby_blue.png",
+          "color": "baby_blue",
+          "label": "Baby Blue"
+        },
+        {
+          "file": "eyes-ball_blue.png",
+          "color": "ball_blue",
+          "label": "Ball Blue"
+        },
+        {
+          "file": "eyes-bazaar.png",
+          "color": "bazaar",
+          "label": "Bazaar"
+        },
+        {
+          "file": "eyes-bittersweet.png",
+          "color": "bittersweet",
+          "label": "Bittersweet"
+        },
+        {
+          "file": "eyes-black.png",
+          "color": "black",
+          "label": "Black"
+        },
+        {
+          "file": "eyes-blue.png",
+          "color": "blue",
+          "label": "Blue"
+        },
+        {
+          "file": "eyes-bottle_green.png",
+          "color": "bottle_green",
+          "label": "Bottle Green"
+        },
+        {
+          "file": "eyes-boysenberry.png",
+          "color": "boysenberry",
+          "label": "Boysenberry"
+        },
+        {
+          "file": "eyes-brown.png",
+          "color": "brown",
+          "label": "Brown"
+        },
+        {
+          "file": "eyes-cadet_blue.png",
+          "color": "cadet_blue",
+          "label": "Cadet Blue"
+        },
+        {
+          "file": "eyes-canary_yellow.png",
+          "color": "canary_yellow",
+          "label": "Canary Yellow"
+        },
+        {
+          "file": "eyes-dark_slate_blue.png",
+          "color": "dark_slate_blue",
+          "label": "Dark Slate Blue"
+        },
+        {
+          "file": "eyes-dark_turquoise.png",
+          "color": "dark_turquoise",
+          "label": "Dark Turquoise"
+        },
+        {
+          "file": "eyes-french_rose.png",
+          "color": "french_rose",
+          "label": "French Rose"
+        },
+        {
+          "file": "eyes-ginger.png",
+          "color": "ginger",
+          "label": "Ginger"
+        },
+        {
+          "file": "eyes-heliotrope.png",
+          "color": "heliotrope",
+          "label": "Heliotrope"
+        },
+        {
+          "file": "eyes-scarlet.png",
+          "color": "scarlet",
+          "label": "Scarlet"
+        },
+        {
+          "file": "eyes-violet.png",
+          "color": "violet",
+          "label": "Violet"
+        }
+      ],
+      "matchSkinTone": false
+    },
+    "hair": {
+      "path": "outfit/hair",
+      "sprites": [
+        {
+          "file": "beard-001-black.png",
+          "style": "beard",
+          "label": "Beard 001, Black",
+          "color": "black"
+        },
+        {
+          "file": "beard-001-brown.png",
+          "style": "beard",
+          "label": "Beard 001, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "beard-002-black.png",
+          "style": "beard",
+          "label": "Beard 002, Black",
+          "color": "black"
+        },
+        {
+          "file": "beard-003-brown.png",
+          "style": "beard",
+          "label": "Beard 003, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "beard-004-brown.png",
+          "style": "beard",
+          "label": "Beard 004, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "beard-004-white.png",
+          "style": "beard",
+          "label": "Beard 004, White",
+          "color": "white"
+        },
+        {
+          "file": "beard-005-brown.png",
+          "style": "beard",
+          "label": "Beard 005, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "beard-006-white.png",
+          "style": "beard",
+          "label": "Beard 006, White",
+          "color": "white"
+        },
+        {
+          "file": "hair-balding-001-black.png",
+          "style": "hair-balding",
+          "label": "Hair Balding 001, Black",
+          "color": "black"
+        },
+        {
+          "file": "hair-balding-001-brown.png",
+          "style": "hair-balding",
+          "label": "Hair Balding 001, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-balding-002-brown.png",
+          "style": "hair-balding",
+          "label": "Hair Balding 002, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-balding-003-brown.png",
+          "style": "hair-balding",
+          "label": "Hair Balding 003, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-balding-004-black.png",
+          "style": "hair-balding",
+          "label": "Hair Balding 004, Black",
+          "color": "black"
+        },
+        {
+          "file": "hair-bun-001-yellow.png",
+          "style": "hair-bun",
+          "label": "Hair Bun 001, Yellow",
+          "color": "yellow"
+        },
+        {
+          "file": "hair-bun-002-teal.png",
+          "style": "hair-bun",
+          "label": "Hair Bun 002, Teal",
+          "color": "teal"
+        },
+        {
+          "file": "hair-buns-001-black.png",
+          "style": "hair-buns",
+          "label": "Hair Buns 001, Black",
+          "color": "black"
+        },
+        {
+          "file": "hair-child-001-black.png",
+          "style": "hair-child",
+          "label": "Hair Child 001, Black",
+          "color": "black"
+        },
+        {
+          "file": "hair-cornrows-001-brown.png",
+          "style": "hair-cornrows",
+          "label": "Hair Cornrows 001, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-fro-001-black.png",
+          "style": "hair-fro",
+          "label": "Hair Fro 001, Black",
+          "color": "black"
+        },
+        {
+          "file": "hair-long-001-brown-alt.png",
+          "style": "hair-long",
+          "label": "Hair Long 001, Brown-Alt",
+          "color": "brown-alt"
+        },
+        {
+          "file": "hair-long-001-brown.png",
+          "style": "hair-long",
+          "label": "Hair Long 001, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-long-002-brown.png",
+          "style": "hair-long",
+          "label": "Hair Long 002, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-long-003-blue.png",
+          "style": "hair-long",
+          "label": "Hair Long 003, Blue",
+          "color": "blue"
+        },
+        {
+          "file": "hair-long-003-green.png",
+          "style": "hair-long",
+          "label": "Hair Long 003, Green",
+          "color": "green"
+        },
+        {
+          "file": "hair-long-004-black.png",
+          "style": "hair-long",
+          "label": "Hair Long 004, Black",
+          "color": "black"
+        },
+        {
+          "file": "hair-long-005-red.png",
+          "style": "hair-long",
+          "label": "Hair Long 005, Red",
+          "color": "red"
+        },
+        {
+          "file": "hair-long-006-green.png",
+          "style": "hair-long",
+          "label": "Hair Long 006, Green",
+          "color": "green"
+        },
+        {
+          "file": "hair-long-007-brown.png",
+          "style": "hair-long",
+          "label": "Hair Long 007, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-long-007-red.png",
+          "style": "hair-long",
+          "label": "Hair Long 007, Red",
+          "color": "red"
+        },
+        {
+          "file": "hair-long-007-violet.png",
+          "style": "hair-long",
+          "label": "Hair Long 007, Violet",
+          "color": "violet"
+        },
+        {
+          "file": "hair-mohawk-001-pink.png",
+          "style": "hair-mohawk",
+          "label": "Hair Mohawk 001, Pink",
+          "color": "pink"
+        },
+        {
+          "file": "hair-mohawk-001-yellow.png",
+          "style": "hair-mohawk",
+          "label": "Hair Mohawk 001, Yellow",
+          "color": "yellow"
+        },
+        {
+          "file": "hair-ponytail-001-brown.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 001, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-ponytail-001-red.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 001, Red",
+          "color": "red"
+        },
+        {
+          "file": "hair-ponytail-002-black.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 002, Black",
+          "color": "black"
+        },
+        {
+          "file": "hair-ponytail-003-yellow.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 003, Yellow",
+          "color": "yellow"
+        },
+        {
+          "file": "hair-ponytail-004-violet.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 004, Violet",
+          "color": "violet"
+        },
+        {
+          "file": "hair-ponytail-005-green.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 005, Green",
+          "color": "green"
+        },
+        {
+          "file": "hair-ponytail-005-yellow.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 005, Yellow",
+          "color": "yellow"
+        },
+        {
+          "file": "hair-ponytail-006-green.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 006, Green",
+          "color": "green"
+        },
+        {
+          "file": "hair-ponytail-007-brown.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 007, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-ponytail-008-brown.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 008, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-ponytail-008-sea_green.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 008, Sea Green",
+          "color": "sea_green"
+        },
+        {
+          "file": "hair-ponytail-009-brown.png",
+          "style": "hair-ponytail",
+          "label": "Hair Ponytail 009, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-short-001-red.png",
+          "style": "hair-short",
+          "label": "Hair Short 001, Red",
+          "color": "red"
+        },
+        {
+          "file": "hair-short-001-yellow.png",
+          "style": "hair-short",
+          "label": "Hair Short 001, Yellow",
+          "color": "yellow"
+        },
+        {
+          "file": "hair-short-002-brown.png",
+          "style": "hair-short",
+          "label": "Hair Short 002, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-short-003-brown.png",
+          "style": "hair-short",
+          "label": "Hair Short 003, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-short-003-green.png",
+          "style": "hair-short",
+          "label": "Hair Short 003, Green",
+          "color": "green"
+        },
+        {
+          "file": "hair-short-004-black.png",
+          "style": "hair-short",
+          "label": "Hair Short 004, Black",
+          "color": "black"
+        },
+        {
+          "file": "hair-short-004-brown.png",
+          "style": "hair-short",
+          "label": "Hair Short 004, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-short-005-yellow.png",
+          "style": "hair-short",
+          "label": "Hair Short 005, Yellow",
+          "color": "yellow"
+        },
+        {
+          "file": "hair-short-006-green.png",
+          "style": "hair-short",
+          "label": "Hair Short 006, Green",
+          "color": "green"
+        },
+        {
+          "file": "hair-short-006-light_green.png",
+          "style": "hair-short",
+          "label": "Hair Short 006, Light Green",
+          "color": "light_green"
+        },
+        {
+          "file": "hair-short-007-brown.png",
+          "style": "hair-short",
+          "label": "Hair Short 007, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-short-007-light_brown.png",
+          "style": "hair-short",
+          "label": "Hair Short 007, Light Brown",
+          "color": "light_brown"
+        },
+        {
+          "file": "hair-short-008-red.png",
+          "style": "hair-short",
+          "label": "Hair Short 008, Red",
+          "color": "red"
+        },
+        {
+          "file": "hair-short-009-white.png",
+          "style": "hair-short",
+          "label": "Hair Short 009, White",
+          "color": "white"
+        },
+        {
+          "file": "hair-short-009-yellow.png",
+          "style": "hair-short",
+          "label": "Hair Short 009, Yellow",
+          "color": "yellow"
+        },
+        {
+          "file": "hair-short-010-brown.png",
+          "style": "hair-short",
+          "label": "Hair Short 010, Brown",
+          "color": "brown"
+        },
+        {
+          "file": "hair-short-010-maroon.png",
+          "style": "hair-short",
+          "label": "Hair Short 010, Maroon",
+          "color": "maroon"
+        },
+        {
+          "file": "hair-short-011-yellow.png",
+          "style": "hair-short",
+          "label": "Hair Short 011, Yellow",
+          "color": "yellow"
+        },
+        {
+          "file": "hair-short-012-red.png",
+          "style": "hair-short",
+          "label": "Hair Short 012, Red",
+          "color": "red"
+        },
+        {
+          "file": "hair-shoulder-001-black.png",
+          "style": "hair-shoulder",
+          "label": "Hair Shoulder 001, Black",
+          "color": "black"
+        },
+        {
+          "file": "hair-shoulder-001-teal.png",
+          "style": "hair-shoulder",
+          "label": "Hair Shoulder 001, Teal",
+          "color": "teal"
+        },
+        {
+          "file": "hair-shoulder-002-gray.png",
+          "style": "hair-shoulder",
+          "label": "Hair Shoulder 002, Gray",
+          "color": "gray"
+        },
+        {
+          "file": "hair-shoulder-003-black.png",
+          "style": "hair-shoulder",
+          "label": "Hair Shoulder 003, Black",
+          "color": "black"
+        },
+        {
+          "file": "moustache-elder-long-001-white.png",
+          "style": "moustache",
+          "label": "Moustache elder-long-001, White",
+          "color": "white"
+        }
+      ],
+      "matchSkinTone": false,
+      "optional": true
+    },
+    "hat": {
+      "path": "outfit/hat",
+      "sprites": [
+        {
+          "file": "bandana-001-blue.png",
+          "type": "bandana",
+          "label": "Bandana 001, Blue",
+          "color": "blue"
+        },
+        {
+          "file": "bandana-001-red.png",
+          "type": "bandana",
+          "label": "Bandana 001, Red",
+          "color": "red"
+        },
+        {
+          "file": "crown-001.png",
+          "type": "crown",
+          "label": "Crown 001"
+        },
+        {
+          "file": "crown-002.png",
+          "type": "crown",
+          "label": "Crown 002"
+        },
+        {
+          "file": "hat-001.png",
+          "type": "hat",
+          "label": "Hat 001"
+        },
+        {
+          "file": "hat-002.png",
+          "type": "hat",
+          "label": "Hat 002"
+        },
+        {
+          "file": "hat-003.png",
+          "type": "hat",
+          "label": "Hat 003"
+        },
+        {
+          "file": "hat-004.png",
+          "type": "hat",
+          "label": "Hat 004"
+        },
+        {
+          "file": "hat-005.png",
+          "type": "hat",
+          "label": "Hat 005"
+        },
+        {
+          "file": "hat-006-violet.png",
+          "type": "hat",
+          "label": "Hat 006, Violet",
+          "color": "violet"
+        },
+        {
+          "file": "hat-007-violet.png",
+          "type": "hat",
+          "label": "Hat 007, Violet",
+          "color": "violet"
+        },
+        {
+          "file": "hat-008-red.png",
+          "type": "hat",
+          "label": "Hat 008, Red",
+          "color": "red"
+        },
+        {
+          "file": "hat-009-red.png",
+          "type": "hat",
+          "label": "Hat 009, Red",
+          "color": "red"
+        },
+        {
+          "file": "hat-elder-001-red.png",
+          "type": "hat",
+          "label": "Hat 001, Elder-Red",
+          "color": "elder-red"
+        },
+        {
+          "file": "helmet-001.png",
+          "type": "helmet",
+          "label": "Helmet 001"
+        },
+        {
+          "file": "helmet-002.png",
+          "type": "helmet",
+          "label": "Helmet 002"
+        }
+      ],
+      "matchSkinTone": false,
+      "optional": true
+    },
+    "dress": {
+      "path": "outfit/dress",
+      "sprites": [
+        {
+          "file": "dress-001-blue.png",
+          "variant": "001",
+          "label": "Dress 001, Blue",
+          "color": "blue"
+        },
+        {
+          "file": "dress-001-violet.png",
+          "variant": "001",
+          "label": "Dress 001, Violet",
+          "color": "violet"
+        },
+        {
+          "file": "dress-001.png",
+          "variant": "001",
+          "label": "Dress 001"
+        },
+        {
+          "file": "dress-002-grey.png",
+          "variant": "002",
+          "label": "Dress 002, Grey",
+          "color": "grey"
+        },
+        {
+          "file": "dress-002.png",
+          "variant": "002",
+          "label": "Dress 002"
+        },
+        {
+          "file": "dress-003-black.png",
+          "variant": "003",
+          "label": "Dress 003, Black",
+          "color": "black"
+        },
+        {
+          "file": "dress-003-green.png",
+          "variant": "003",
+          "label": "Dress 003, Green",
+          "color": "green"
+        },
+        {
+          "file": "dress-003-white.png",
+          "variant": "003",
+          "label": "Dress 003, White",
+          "color": "white"
+        },
+        {
+          "file": "dress-004-blue.png",
+          "variant": "004",
+          "label": "Dress 004, Blue",
+          "color": "blue"
+        },
+        {
+          "file": "dress-004-pink.png",
+          "variant": "004",
+          "label": "Dress 004, Pink",
+          "color": "pink"
+        },
+        {
+          "file": "dress-004-red.png",
+          "variant": "004",
+          "label": "Dress 004, Red",
+          "color": "red"
+        },
+        {
+          "file": "dress-004-violet.png",
+          "variant": "004",
+          "label": "Dress 004, Violet",
+          "color": "violet"
+        },
+        {
+          "file": "dress-005-pink.png",
+          "variant": "005",
+          "label": "Dress 005, Pink",
+          "color": "pink"
+        },
+        {
+          "file": "dress-005-red.png",
+          "variant": "005",
+          "label": "Dress 005, Red",
+          "color": "red"
+        },
+        {
+          "file": "dress-006-red.png",
+          "variant": "006",
+          "label": "Dress 006, Red",
+          "color": "red"
+        },
+        {
+          "file": "dress-006-violet.png",
+          "variant": "006",
+          "label": "Dress 006, Violet",
+          "color": "violet"
+        },
+        {
+          "file": "dress-007-green.png",
+          "variant": "007",
+          "label": "Dress 007, Green",
+          "color": "green"
+        },
+        {
+          "file": "dress-007-red.png",
+          "variant": "007",
+          "label": "Dress 007, Red",
+          "color": "red"
+        },
+        {
+          "file": "dress-008-blue.png",
+          "variant": "008",
+          "label": "Dress 008, Blue",
+          "color": "blue"
+        },
+        {
+          "file": "dress-009-violet.png",
+          "variant": "009",
+          "label": "Dress 009, Violet",
+          "color": "violet"
+        },
+        {
+          "file": "dress-010-violet.png",
+          "variant": "010",
+          "label": "Dress 010, Violet",
+          "color": "violet"
+        },
+        {
+          "file": "dress-011-orange.png",
+          "variant": "011",
+          "label": "Dress 011, Orange",
+          "color": "orange"
+        },
+        {
+          "file": "dress-012-red.png",
+          "variant": "012",
+          "label": "Dress 012, Red",
+          "color": "red"
+        },
+        {
+          "file": "dress-013-red.png",
+          "variant": "013",
+          "label": "Dress 013, Red",
+          "color": "red"
+        },
+        {
+          "file": "dress-child-001-blue.png",
+          "variant": "001",
+          "label": "Child Dress 001, Blue",
+          "color": "blue"
+        }
+      ],
+      "matchSkinTone": false,
+      "optional": true
+    },
+    "clothing": {
+      "path": "outfit/clothing",
+      "sprites": [
+        {
+          "file": "bib-001-teal.png",
+          "type": "bib",
+          "label": "Bib 001 Teal"
+        },
+        {
+          "file": "bib-001.png",
+          "type": "bib",
+          "label": "Bib 001"
+        },
+        {
+          "file": "bib-002.png",
+          "type": "bib",
+          "label": "Bib 002"
+        },
+        {
+          "file": "bib-003-teal.png",
+          "type": "bib",
+          "label": "Bib 003 Teal"
+        },
+        {
+          "file": "bowtie-001-red.png",
+          "type": "bowtie",
+          "label": "Bowtie 001 Red"
+        },
+        {
+          "file": "cane-elder-001.png",
+          "type": "cane",
+          "label": "Cane Elder 001"
+        },
+        {
+          "file": "cane-elder-002.png",
+          "type": "cane",
+          "label": "Cane Elder 002"
+        },
+        {
+          "file": "choker-001.png",
+          "type": "choker",
+          "label": "Choker 001"
+        },
+        {
+          "file": "cloak-001.png",
+          "type": "cloak",
+          "label": "Cloak 001"
+        },
+        {
+          "file": "cloak-002.png",
+          "type": "cloak",
+          "label": "Cloak 002"
+        },
+        {
+          "file": "cloak-elder-001-violet.png",
+          "type": "cloak",
+          "label": "Cloak Elder 001 Violet"
+        },
+        {
+          "file": "gi-001-rose.png",
+          "type": "gi",
+          "label": "Gi 001 Rose"
+        },
+        {
+          "file": "jacket-001-black.png",
+          "type": "jacket",
+          "label": "Jacket 001 Black"
+        },
+        {
+          "file": "jacket-001-blue.png",
+          "type": "jacket",
+          "label": "Jacket 001 Blue"
+        },
+        {
+          "file": "jacket-001-brown.png",
+          "type": "jacket",
+          "label": "Jacket 001 Brown"
+        },
+        {
+          "file": "jester_hat-001.png",
+          "type": "jester_hat",
+          "label": "Jester Hat 001"
+        },
+        {
+          "file": "moustache-001-brown.png",
+          "type": "moustache",
+          "label": "Moustache 001 Brown"
+        },
+        {
+          "file": "necktie-001-red.png",
+          "type": "necktie",
+          "label": "Necktie 001 Red"
+        },
+        {
+          "file": "outfit-001.png",
+          "type": "outfit",
+          "label": "Outfit 001"
+        },
+        {
+          "file": "outfit-002.png",
+          "type": "outfit",
+          "label": "Outfit 002"
+        },
+        {
+          "file": "outfit-003.png",
+          "type": "outfit",
+          "label": "Outfit 003"
+        },
+        {
+          "file": "outfit-004.png",
+          "type": "outfit",
+          "label": "Outfit 004"
+        },
+        {
+          "file": "outfit-005-red.png",
+          "type": "outfit",
+          "label": "Outfit 005 Red"
+        },
+        {
+          "file": "outfit-006-black_blue.png",
+          "type": "outfit",
+          "label": "Outfit 006 Black Blue"
+        },
+        {
+          "file": "outfit-006-blue.png",
+          "type": "outfit",
+          "label": "Outfit 006 Blue"
+        },
+        {
+          "file": "outfit-006-brown.png",
+          "type": "outfit",
+          "label": "Outfit 006 Brown"
+        },
+        {
+          "file": "outfit-007-green.png",
+          "type": "outfit",
+          "label": "Outfit 007 Green"
+        },
+        {
+          "file": "outfit-007-teal_orange.png",
+          "type": "outfit",
+          "label": "Outfit 007 Teal Orange"
+        },
+        {
+          "file": "outfit-009-violet-red.png",
+          "type": "outfit",
+          "label": "Outfit 009 Violet Red"
+        },
+        {
+          "file": "outfit-010-white-red.png",
+          "type": "outfit",
+          "label": "Outfit 010 White Red"
+        },
+        {
+          "file": "outfit-alchemist-m-001-heavy-violet-yellow.png",
+          "type": "outfit",
+          "label": "Outfit Alchemist M 001 Heavy Violet Yellow"
+        },
+        {
+          "file": "outfit-cleric-m-001.png",
+          "type": "outfit",
+          "label": "Outfit Cleric M 001"
+        },
+        {
+          "file": "overalls-001-brown.png",
+          "type": "overalls",
+          "label": "Overalls 001 Brown"
+        },
+        {
+          "file": "pants-001-blue.png",
+          "type": "pants",
+          "label": "Pants 001 Blue"
+        },
+        {
+          "file": "pants-001-brown.png",
+          "type": "pants",
+          "label": "Pants 001 Brown"
+        },
+        {
+          "file": "pants-002-brown.png",
+          "type": "pants",
+          "label": "Pants 002 Brown"
+        },
+        {
+          "file": "pants-002-gray.png",
+          "type": "pants",
+          "label": "Pants 002 Gray"
+        },
+        {
+          "file": "pants-002-orange.png",
+          "type": "pants",
+          "label": "Pants 002 Orange"
+        },
+        {
+          "file": "robes-001.png",
+          "type": "robes",
+          "label": "Robes 001"
+        },
+        {
+          "file": "santa_hat-001.png",
+          "type": "santa_hat",
+          "label": "Santa Hat 001"
+        },
+        {
+          "file": "santa_suit-001.png",
+          "type": "santa_suit",
+          "label": "Santa Suit 001"
+        },
+        {
+          "file": "santa_suit-002.png",
+          "type": "santa_suit",
+          "label": "Santa Suit 002"
+        },
+        {
+          "file": "shirt-001-lavender.png",
+          "type": "shirt",
+          "label": "Shirt 001 Lavender"
+        },
+        {
+          "file": "shirt-001-yellow.png",
+          "type": "shirt",
+          "label": "Shirt 001 Yellow"
+        },
+        {
+          "file": "shirt-002-lavender.png",
+          "type": "shirt",
+          "label": "Shirt 002 Lavender"
+        },
+        {
+          "file": "shoes-001-black.png",
+          "type": "shoes",
+          "label": "Shoes 001 Black"
+        },
+        {
+          "file": "shoes-001-brown.png",
+          "type": "shoes",
+          "label": "Shoes 001 Brown"
+        },
+        {
+          "file": "shoes-001-green.png",
+          "type": "shoes",
+          "label": "Shoes 001 Green"
+        },
+        {
+          "file": "shoes-002-blue.png",
+          "type": "shoes",
+          "label": "Shoes 002 Blue"
+        },
+        {
+          "file": "shoes-002-brown.png",
+          "type": "shoes",
+          "label": "Shoes 002 Brown"
+        },
+        {
+          "file": "shoes-child-001.png",
+          "type": "shoes",
+          "label": "Shoes Child 001"
+        },
+        {
+          "file": "suit-001.png",
+          "type": "suit",
+          "label": "Suit 001"
+        },
+        {
+          "file": "suit-002.png",
+          "type": "suit",
+          "label": "Suit 002"
+        },
+        {
+          "file": "t-shirt-001-dark_gray.png",
+          "type": "t",
+          "label": "T Shirt 001 Dark Gray"
+        },
+        {
+          "file": "t-shirt-001-gray.png",
+          "type": "t",
+          "label": "T Shirt 001 Gray"
+        },
+        {
+          "file": "t-shirt-001-white.png",
+          "type": "t",
+          "label": "T Shirt 001 White"
+        },
+        {
+          "file": "tuxedo-001-black.png",
+          "type": "tuxedo",
+          "label": "Tuxedo 001 Black"
+        },
+        {
+          "file": "vest-001-brown.png",
+          "type": "vest",
+          "label": "Vest 001 Brown"
+        },
+        {
+          "file": "vest-001-green.png",
+          "type": "vest",
+          "label": "Vest 001 Green"
+        },
+        {
+          "file": "vest-001-teal.png",
+          "type": "vest",
+          "label": "Vest 001 Teal"
+        },
+        {
+          "file": "vest-002-brown.png",
+          "type": "vest",
+          "label": "Vest 002 Brown"
+        },
+        {
+          "file": "vest-002-green.png",
+          "type": "vest",
+          "label": "Vest 002 Green"
+        }
+      ],
+      "matchSkinTone": false,
+      "optional": true
+    }
+  }
+}
