@@ -530,8 +530,18 @@ function create(lookup) {
     return c;
   }
 
+  // Ground family of tile (x, y), for drawing a map: what chunk() says the
+  // ground there is, without working out the edges and decorations around it.
+  // -1 if the geodata needed to decide has not loaded yet.
+  const probe = { fam: 0, ter: 0, pop: 0, site: null, pending: false };
+  function groundAt(x, y) {
+    coarse(Math.floor(x / COARSE), Math.floor(y / COARSE), probe);
+    return probe.pending ? -1 : probe.fam;
+  }
+
   return {
     chunk,
+    groundAt,
     siteAt,
     sitesNear,
     clear: () => { chunks.clear(); sites.clear(); },

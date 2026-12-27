@@ -40,6 +40,36 @@ canvas {
 #remake { top: 72px; }
 #remake[hidden] { display: none; }
 
+/* The map of where the player has been. It covers the game. */
+#map {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: #d9c7a0;
+}
+#map[hidden] { display: none; }
+#map-canvas { cursor: grab; }
+#map-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;   /* only its buttons take touches; the map shows between them */
+}
+#map-bar button {
+  pointer-events: auto;
+  font: 13px monospace;
+  color: #dde;
+  background: #22224a;
+  border: 1px solid #558;
+  border-radius: 4px;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+
 /* The screen where the player makes their character. It covers the game. */
 #builder {
   position: fixed;
@@ -120,6 +150,13 @@ canvas {
 <div id="debug"></div>
 <a id="about" href="../../index.html">about / credits</a>
 <a id="remake" href="#" hidden>character</a>
+<div id="map" hidden>
+  <canvas id="map-canvas"></canvas>
+  <div id="map-bar">
+    <button id="map-center" type="button">Find me</button>
+    <button id="map-close" type="button">Close</button>
+  </div>
+</div>
 <div id="builder" hidden>
   <div id="builder-box">
     <div id="builder-top">
@@ -143,6 +180,7 @@ canvas {
 <script src="creaturegen.js"></script>
 <script src="combat.js"></script>
 <script src="chargen.js"></script>
+<script src="travel.js"></script>
 <script>
 'use strict';
 
@@ -180,10 +218,27 @@ const DISCOVER_TOP_INSET = 2;   // tiles; more room at the top, because the site
 const DISCOVER_MAX_DIST = 12;   // tiles; never discovered from further than this, however large the screen
 const COMPASS_H = 56;           // screen pixels; height of the compass panel
 const COMPASS_MARGIN = 12;      // screen pixels; gap between the compass panel and the bottom of the screen
-const SCREEN_BTN = 40;          // screen pixels; drawn size of the fullscreen button at the right end of the compass panel
-const SCREEN_BTN_TAP = 56;      // screen pixels; width of the strip of the panel that counts as a tap on it
+const COMPASS_W = 336;          // screen pixels; width of the compass panel where the screen has room for it
+const SCREEN_BTN = 40;          // screen pixels; drawn size of the two buttons at the right end of the compass panel: map, then fullscreen
+const SCREEN_BTN_TAP = 56;      // screen pixels; width of the strip of the panel that counts as a tap on each of them
 const DISCOVERED_KEY = 'geoveris.discovered';  // localStorage key for discovered site ids
-const ANIM_MS = 180;            // ms per walk frame
+const SEEN_KEY = 'geoveris.seen.';  // start of the localStorage keys for the ground the player has seen: one key per region of travel.js, this plus the region's name
+const MAP_GRAIN = 4;            // tiles to each pixel of a region's picture on the map
+const MAP_ZOOM = 1;             // screen pixels per tile when the map is first opened
+const MAP_ZOOM_MIN = 1 / 16;    // furthest out
+const MAP_ZOOM_MAX = 2;         // closest in
+const MAP_WHEEL = 1.0015;       // zoom per notch of a mouse wheel's deltaY
+const MAP_NAMES_ZOOM = 0.2;     // zoomed out further than this, places are drawn without their names
+const MAP_PICTURES_MAX = 120;   // region pictures kept ready; the ones longest unused are dropped beyond this
+const MAP_PAINTS = 2;           // region pictures painted per frame at most, so that opening a well-traveled map does not stall
+const MAP_RETRY_MS = 500;       // how often a picture that is waiting for geodata is tried again
+const MAP_DRAG_SLOP = 6;        // screen pixels a finger must move before the map stops following the player
+const MAP_PAPER = '#d9c7a0';    // ground the player has not seen
+const MAP_INK = '#2a1c10';      // names and outlines on the map
+const MAP_HALO = 'rgba(240, 228, 196, 0.9)';  // around names, so they read over any ground
+const MAP_UNKNOWN = [119, 119, 119];  // ground color for a family whose tile art is missing
+const ANIM_MS = 150;            // ms per walk frame
+const WALK_FRAMES = [0, 1, 2, 1];   // a walk sheet's columns are step, stand, other step: a walk goes through the stand between steps
 const BOB_MS = 400;             // ms per frame for creatures that only have two
 const CREATURE_SCAN_MS = 500;   // how often the list of nearby creatures is refreshed
 const CREATURE_MARGIN = 10;     // tiles beyond the screen edge to look for creatures, so they can wander in
@@ -766,7 +821,8 @@ let blowCount = 0;              // blows shown so far, so that an attacker uses 
 let charPos = null;        // { x, y } world coords
 let cameraPos = null;      // { x, y } world coords
 let charDir = 0;           // Spritesheet rows: 0=up(N), 1=right(E), 2=down(S), 3=left(W)
-let charFrame = 1;
+let charFrame = 1;         // Spritesheet column being shown
+let walkStep = 1;          // where the walk is in WALK_FRAMES
 let charMoving = false;
 let lastFrameTime = 0;
 let animTimer = 0;
@@ -775,7 +831,8 @@ let animTimer = 0;
 const keys = {};
 let touchOrigin = null;
 let touchVec = { x: 0, y: 0 };
-let buttonTouch = false;  // true while a touch that began on the fullscreen button is down
+let buttonTouch = null;   // the compass panel button ('map' or 'screen') a touch began on, while that touch is down
+let steered = false;      // true once the player has moved the character by joystick or keys
 let tapStart = null;      // { x, y, t } of a touch that may still turn out to be a tap
 
 // Fullscreen and keeping the screen on
@@ -908,10 +965,10 @@ window.addEventListener('keyup', e => { keys[e.code] = false; });
 
 canvas.addEventListener('touchstart', e => {
   e.preventDefault();
-  // A touch on the fullscreen button is a button press, not the joystick
+  // A touch on a button of the compass panel is a button press, not the joystick
   const pressed = e.changedTouches[0];
   tapStart = null;
-  buttonTouch = onScreenButton(pressed.clientX, pressed.clientY);
+  buttonTouch = panelButtonAt(pressed.clientX, pressed.clientY);
   if (buttonTouch) return;
   // Every touch starts the joystick; one finger that lifts again quickly without moving is a tap
   if (e.touches.length === 1) tapStart = { x: pressed.clientX, y: pressed.clientY, t: performance.now() };
@@ -932,12 +989,13 @@ canvas.addEventListener('touchmove', e => {
 });
 canvas.addEventListener('touchend', e => {
   e.preventDefault();
-  // The button acts when the finger lifts, because browsers only allow
+  // A button acts when the finger lifts, because browsers only allow
   // fullscreen to start from the end of a tap, not from its start
   const lifted = e.changedTouches[0];
-  if (buttonTouch && onScreenButton(lifted.clientX, lifted.clientY)) {
-    buttonTouch = false;
-    toggleScreenMode();
+  if (buttonTouch && panelButtonAt(lifted.clientX, lifted.clientY) === buttonTouch) {
+    const button = buttonTouch;
+    buttonTouch = null;
+    pressPanelButton(button);
     if (e.touches.length) return;   // another finger is still on the joystick
   }
   if (tapStart && !e.touches.length && performance.now() - tapStart.t <= TAP_MS) handleTap(lifted.clientX, lifted.clientY);
@@ -948,7 +1006,8 @@ canvas.addEventListener('touchend', e => {
 // Mouse, for testing on a desktop. A tap on a phone does not also arrive as a
 // click, because the touch handlers above cancel that.
 canvas.addEventListener('click', e => {
-  if (onScreenButton(e.clientX, e.clientY)) toggleScreenMode();
+  const button = panelButtonAt(e.clientX, e.clientY);
+  if (button) pressPanelButton(button);
   else handleTap(e.clientX, e.clientY);
 });
 
@@ -1444,6 +1503,7 @@ function meet(view, challenge) {
     text: CreatureGen.lineFor(c, t), isNew, canTalk: CreatureGen.canTalk(c, t), canFight: CreatureGen.canFight(c, t),
     canHeal: CreatureGen.canHeal(c, t),
     knows: null, told: 0, challenge, fight: null, closedIn: false, foeHealth: 0, round: [] };
+  closeMap();   // a creature that comes up while the player is reading the map is not to be missed
 }
 
 // Stop dealing with the creature being met. Leaving a fight is backing off
@@ -1661,6 +1721,333 @@ function handleTap(px, py) {
 }
 
 // ============================================================
+// THE MAP
+// travel.js remembers which ground the character has been near; this keeps
+// that on the device and draws it. The map is blank paper except for ground
+// the player has seen, which is shown in the colors of its tiles, and for the
+// places the player has discovered. It covers the game, which goes on under
+// it: the character keeps following the player, and the map closes by itself
+// when a creature comes up to them.
+// ============================================================
+const travel = Travel.create();
+const mapEl = document.getElementById('map');
+const mapCanvas = document.getElementById('map-canvas');
+const mapCtx = mapCanvas.getContext('2d');
+const map = {
+  open: false,
+  x: 0, y: 0,          // the tile position at the middle of the screen
+  zoom: MAP_ZOOM,      // screen pixels per tile
+  follow: true,        // true while the middle of the screen stays on the character
+};
+const mapPointers = new Map();   // fingers (or the mouse button) down on the map: pointer id -> { x, y }
+const mapPictures = new Map();   // region name -> { canvas, stale, retryAt }: the seen ground of a region, MAP_GRAIN tiles to a pixel
+let mapDragged = 0;       // screen pixels the map has been dragged since a finger last went down or lifted
+let mapColors = null;     // [r, g, b] per ground family, taken from the tile art the first time the map is drawn
+let seenAt = null;        // { x, y }: where the character was when the ground around it was last noted
+
+// Take in what was saved on this device
+function loadSeen() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key.startsWith(SEEN_KEY)) travel.decode(key.slice(SEEN_KEY.length), localStorage.getItem(key));
+    }
+  } catch (e) { /* no storage: the map starts blank */ }
+}
+
+// Note the ground around the character as seen, and save the regions that
+// changes. At the test location nothing is noted until the player steers the
+// character, so that a phone waiting for its first GPS fix does not put the
+// test location on its owner's map.
+function noteSeen() {
+  if (usingFallback && !steered) return;
+  if (seenAt && Math.abs(charPos.x - seenAt.x) < 1 && Math.abs(charPos.y - seenAt.y) < 1) return;
+  seenAt = { x: charPos.x, y: charPos.y };
+  for (const name of travel.see(charPos.x, charPos.y)) {
+    try {
+      localStorage.setItem(SEEN_KEY + name, travel.encode(name));
+    } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+    const pic = mapPictures.get(name);
+    if (pic) pic.stale = true;
+  }
+}
+
+// The color of each ground family on the map: the average color of its first plain tile
+function groundColors() {
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE_PX;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  return FILL.map(list => {
+    const img = images[list[0].sheet];
+    if (!img) return MAP_UNKNOWN;
+    g.clearRect(0, 0, TILE_PX, TILE_PX);
+    g.drawImage(img, list[0].sx, list[0].sy, TILE_PX, TILE_PX, 0, 0, TILE_PX, TILE_PX);
+    const data = g.getImageData(0, 0, TILE_PX, TILE_PX).data;
+    const sum = [0, 0, 0];
+    for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += data[i + k];
+    return sum.map(v => Math.round(v / (data.length / 4)));
+  });
+}
+
+// Paint the picture of region (rx, ry): each seen square in the color of the
+// ground there, the rest left clear. North is up, so the top row of the
+// picture is the region's northernmost. Ground whose geodata has not arrived
+// yet is left clear too, and the picture stays stale so that it is tried again.
+function paintMapPicture(pic, rx, ry, now) {
+  const n = Travel.SPAN / MAP_GRAIN;       // pixels along each side of the picture
+  const per = Travel.CELL / MAP_GRAIN;     // pixels along each side of a square
+  const g = pic.canvas.getContext('2d');
+  const image = g.createImageData(n, n);
+  const data = image.data;
+  let waiting = false;
+  for (let cy = 0; cy < Travel.REGION; cy++) {
+    for (let cx = 0; cx < Travel.REGION; cx++) {
+      if (!travel.seen(rx * Travel.REGION + cx, ry * Travel.REGION + cy)) continue;
+      for (let j = 0; j < per; j++) {
+        for (let i = 0; i < per; i++) {
+          const px = cx * per + i, py = cy * per + j;
+          const fam = world.groundAt(rx * Travel.SPAN + px * MAP_GRAIN + MAP_GRAIN / 2, ry * Travel.SPAN + py * MAP_GRAIN + MAP_GRAIN / 2);
+          if (fam < 0) { waiting = true; continue; }
+          const at = ((n - 1 - py) * n + px) * 4;
+          data[at] = mapColors[fam][0];
+          data[at + 1] = mapColors[fam][1];
+          data[at + 2] = mapColors[fam][2];
+          data[at + 3] = 255;
+        }
+      }
+    }
+  }
+  g.putImageData(image, 0, 0);
+  pic.stale = waiting;
+  pic.retryAt = now + MAP_RETRY_MS;
+}
+
+// The picture of region (rx, ry), which has something seen in it. `budget`
+// counts the pictures that may still be painted this frame; one that has to
+// wait is drawn as it was, or blank, until its turn comes.
+function mapPicture(rx, ry, now, budget) {
+  const name = rx + ',' + ry;
+  let pic = mapPictures.get(name);
+  if (pic) {
+    mapPictures.delete(name);   // put back below, so the Map stays in order of last use
+  } else {
+    const c = document.createElement('canvas');
+    c.width = c.height = Travel.SPAN / MAP_GRAIN;
+    pic = { canvas: c, stale: true, retryAt: 0 };
+  }
+  mapPictures.set(name, pic);
+  if (mapPictures.size > MAP_PICTURES_MAX) mapPictures.delete(mapPictures.keys().next().value);
+  if (pic.stale && now >= pic.retryAt && budget.left > 0) {
+    budget.left--;
+    paintMapPicture(pic, rx, ry, now);
+  }
+  return pic.canvas;
+}
+
+// A name on the map, centered at (x, y), with a pale edge so that it reads over any ground
+function mapText(g, text, x, y, color) {
+  g.lineWidth = 3;
+  g.lineJoin = 'round';
+  g.strokeStyle = MAP_HALO;
+  g.strokeText(text, x, y);
+  g.fillStyle = color;
+  g.fillText(text, x, y);
+}
+
+// A place on the map at screen point (x, y): a small house for a village, a
+// dark opening for a cave, or a question mark for one the player has only
+// been told about. Its name goes under it.
+function drawMapSite(g, site, x, y, known) {
+  g.lineWidth = 1.5;
+  g.lineJoin = 'round';
+  g.strokeStyle = MAP_INK;
+  if (!known) {
+    g.beginPath();
+    g.arc(x, y, 8, 0, Math.PI * 2);
+    g.fillStyle = '#fd5';
+    g.fill();
+    g.stroke();
+    g.font = 'bold 12px monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = MAP_INK;
+    g.fillText('?', x, y + 1);
+  } else if (site.type === 'village') {
+    g.beginPath();
+    g.rect(x - 5, y - 2, 10, 8);
+    g.fillStyle = '#f3e9cf';
+    g.fill();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - 8, y - 2);
+    g.lineTo(x, y - 9);
+    g.lineTo(x + 8, y - 2);
+    g.closePath();
+    g.fillStyle = '#b5442f';
+    g.fill();
+    g.stroke();
+  } else {
+    g.beginPath();
+    g.moveTo(x - 9, y + 6);
+    g.lineTo(x - 5, y - 4);
+    g.lineTo(x, y - 8);
+    g.lineTo(x + 6, y - 3);
+    g.lineTo(x + 9, y + 6);
+    g.closePath();
+    g.fillStyle = '#8d8d95';
+    g.fill();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - 4, y + 6);
+    g.lineTo(x - 4, y + 1);
+    g.arc(x, y + 1, 4, Math.PI, 0);
+    g.lineTo(x + 4, y + 6);
+    g.closePath();
+    g.fillStyle = MAP_INK;
+    g.fill();
+  }
+  if (map.zoom < MAP_NAMES_ZOOM) return;
+  g.font = 'bold 12px monospace';
+  g.textAlign = 'center';
+  g.textBaseline = 'top';
+  mapText(g, site.name, x, y + 11, MAP_INK);
+}
+
+function drawMap(now) {
+  const g = mapCtx, vw = mapCanvas.width, vh = mapCanvas.height;
+  if (map.follow && charPos) {
+    map.x = charPos.x;
+    map.y = charPos.y;
+  }
+  if (!mapColors) mapColors = groundColors();
+  g.fillStyle = MAP_PAPER;
+  g.fillRect(0, 0, vw, vh);
+  g.imageSmoothingEnabled = false;
+  // Whole pixels, so that neighboring pictures meet without seams
+  const toX = wx => Math.round((wx - map.x) * map.zoom + vw / 2);
+  const toY = wy => Math.round((map.y - wy) * map.zoom + vh / 2);
+  const west = map.x - vw / 2 / map.zoom, east = map.x + vw / 2 / map.zoom;
+  const south = map.y - vh / 2 / map.zoom, north = map.y + vh / 2 / map.zoom;
+
+  // Seen ground, a region at a time
+  const span = Travel.SPAN;
+  const budget = { left: MAP_PAINTS };
+  for (let ry = Math.floor(south / span); ry <= Math.floor(north / span); ry++) {
+    for (let rx = Math.floor(west / span); rx <= Math.floor(east / span); rx++) {
+      if (!travel.has(rx, ry)) continue;
+      const left = toX(rx * span), top = toY((ry + 1) * span);
+      g.drawImage(mapPicture(rx, ry, now, budget), left, top, toX((rx + 1) * span) - left, toY(ry * span) - top);
+    }
+  }
+
+  // Discovered places. A place's id is its square of the site grid, which
+  // says roughly where it is, so the ones far off screen are skipped cheaply.
+  const grid = WorldGen.SITE_GRID;
+  for (const id of discovered) {
+    const at = id.split(',');
+    const gx = parseInt(at[0], 10), gy = parseInt(at[1], 10);
+    if ((gx + 1) * grid < west || gx * grid > east || (gy + 1) * grid < south || gy * grid > north) continue;
+    const site = world.siteAt(gx, gy);   // not known until its geodata has loaded
+    if (site) drawMapSite(g, site, toX(site.x), toY(site.y), true);
+  }
+  // The place somebody told the player about
+  if (lead && !discovered.has(lead.id)) drawMapSite(g, lead, toX(lead.x), toY(lead.y), false);
+
+  // The character, standing on the spot it is at
+  if (charPos) {
+    const x = toX(charPos.x), y = toY(charPos.y);
+    g.beginPath();
+    g.ellipse(x, y, 9, 4, 0, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(0, 0, 20, 0.35)';
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = '#fd5';
+    g.stroke();
+    if (images.character) g.drawImage(images.character, CHAR_W, FRONT_ROW * CHAR_H, CHAR_W, CHAR_H, x - CHAR_W / 2, y - CHAR_H + 3, CHAR_W, CHAR_H);
+  }
+}
+
+// Zoom the map by `factor`, keeping the ground under screen point (px, py) where it is
+function zoomMap(px, py, factor) {
+  const zoom = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, map.zoom * factor));
+  const dx = px - mapCanvas.width / 2, dy = py - mapCanvas.height / 2;
+  map.x += dx / map.zoom - dx / zoom;
+  map.y -= dy / map.zoom - dy / zoom;
+  map.zoom = zoom;
+}
+
+// The middle of the fingers on the map, and how far apart they are
+function mapGrip() {
+  let x = 0, y = 0, spread = 0;
+  for (const p of mapPointers.values()) { x += p.x; y += p.y; }
+  x /= mapPointers.size;
+  y /= mapPointers.size;
+  for (const p of mapPointers.values()) spread += Math.hypot(p.x - x, p.y - y);
+  return { x, y, spread: spread / mapPointers.size };
+}
+
+function openMap() {
+  if (map.open || building || meeting || !charPos) return;
+  map.open = true;
+  map.follow = true;
+  mapPointers.clear();
+  mapCanvas.width = window.innerWidth;
+  mapCanvas.height = window.innerHeight;
+  mapEl.hidden = false;
+  // No touch that opened the map carries on as the joystick under it
+  touchOrigin = null;
+  touchVec = { x: 0, y: 0 };
+  tapStart = null;
+}
+
+function closeMap() {
+  if (!map.open) return;
+  map.open = false;
+  mapEl.hidden = true;
+  mapPointers.clear();
+}
+
+// One finger drags the map, two pinch it, and a mouse wheel zooms it. While
+// the map follows the character, zooming is about the character and a drag
+// has to go a little way before it lets go of them.
+mapCanvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  mapCanvas.setPointerCapture(e.pointerId);
+  mapDragged = 0;
+  mapPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+});
+mapCanvas.addEventListener('pointermove', e => {
+  if (!mapPointers.has(e.pointerId)) return;
+  const before = mapGrip();
+  mapPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const after = mapGrip();
+  const pinch = mapPointers.size > 1 && before.spread > 0 ? after.spread / before.spread : 1;
+  mapDragged += Math.hypot(after.x - before.x, after.y - before.y);
+  if (map.follow && (mapPointers.size > 1 || mapDragged < MAP_DRAG_SLOP)) {
+    zoomMap(mapCanvas.width / 2, mapCanvas.height / 2, pinch);
+    return;
+  }
+  map.follow = false;
+  map.x -= (after.x - before.x) / map.zoom;
+  map.y += (after.y - before.y) / map.zoom;
+  zoomMap(after.x, after.y, pinch);
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  mapCanvas.addEventListener(type, e => {
+    mapPointers.delete(e.pointerId);
+    mapDragged = 0;   // the fingers of a pinch seldom lift together; the one left starts a new drag
+  });
+}
+mapCanvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const at = map.follow ? { x: mapCanvas.width / 2, y: mapCanvas.height / 2 } : { x: e.clientX, y: e.clientY };
+  zoomMap(at.x, at.y, Math.pow(MAP_WHEEL, -e.deltaY));
+}, { passive: false });
+document.getElementById('map-center').addEventListener('click', () => { map.follow = true; });
+document.getElementById('map-close').addEventListener('click', closeMap);
+window.addEventListener('keydown', e => { if (e.code === 'Escape') closeMap(); });
+
+// ============================================================
 // UPDATE
 // ============================================================
 function update(dt) {
@@ -1691,6 +2078,7 @@ function update(dt) {
     );
     leashOffset = { x: charPos.x - gpsAnchor.x, y: charPos.y - gpsAnchor.y };
     following = false;
+    steered = true;
     faceX = input.x;
     faceY = input.y;
   } else {
@@ -1732,15 +2120,17 @@ function update(dt) {
   animTimer += dt * 1000;
   if (charMoving && animTimer >= ANIM_MS) {
     animTimer = 0;
-    charFrame = (charFrame + 1) % 3;
+    walkStep = (walkStep + 1) % WALK_FRAMES.length;
+    charFrame = WALK_FRAMES[walkStep];
   }
-  if (!charMoving) { charFrame = 1; animTimer = 0; }
+  if (!charMoving) { walkStep = 1; charFrame = 1; animTimer = 0; }
 
   // Camera follows character (smooth lerp)
   const lerp = 1 - Math.pow(0.001, dt);
   cameraPos.x += (charPos.x - cameraPos.x) * lerp;
   cameraPos.y += (charPos.y - cameraPos.y) * lerp;
 
+  noteSeen();
   updateSites(performance.now());
   updateCreatures(performance.now(), dt);
 }
@@ -1779,25 +2169,70 @@ function drawSiteLabels(vw, vh) {
 
 // Where the compass panel sits on a screen of the given size
 function compassRect(vw, vh) {
-  const w = Math.min(280, vw - 16);
+  const w = Math.min(COMPASS_W, vw - 16);
   return { x: Math.round((vw - w) / 2), y: vh - COMPASS_H - COMPASS_MARGIN, w, h: COMPASS_H };
 }
 
-// True if screen point (px, py) is on the fullscreen button: the right end of the compass panel
-function onScreenButton(px, py) {
+// The button of the compass panel that screen point (px, py) is on: 'screen'
+// (fullscreen) at the panel's right end, 'map' to the left of that, or null
+function panelButtonAt(px, py) {
   const r = compassRect(canvas.width, canvas.height);
-  return px >= r.x + r.w - SCREEN_BTN_TAP && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+  if (py < r.y || py > r.y + r.h || px > r.x + r.w) return null;
+  const strip = Math.floor((r.x + r.w - px) / SCREEN_BTN_TAP);
+  return strip === 0 ? 'screen' : strip === 1 ? 'map' : null;
+}
+
+function pressPanelButton(button) {
+  if (button === 'screen') toggleScreenMode();
+  else if (button === 'map') openMap();
+}
+
+// The outline of a compass panel button: strip 0 is the one at the panel's
+// right end, strip 1 the one to its left. Returns the button's top left corner.
+function drawButtonFrame(panel, strip) {
+  const size = SCREEN_BTN;
+  const bx = panel.x + panel.w - strip * SCREEN_BTN_TAP - size - (SCREEN_BTN_TAP - size) / 2;
+  const by = panel.y + (panel.h - size) / 2;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(170, 170, 255, 0.5)';
+  ctx.strokeRect(bx + 1, by + 1, size - 2, size - 2);
+  return { bx, by };
+}
+
+// The map button: a folded sheet. Faint while the player is dealing with a
+// creature, when the map cannot be opened.
+function drawMapButton(panel) {
+  if (meeting) ctx.globalAlpha = 0.4;
+  const { bx, by } = drawButtonFrame(panel, 1);
+  const l = bx + 9, r = bx + SCREEN_BTN - 9, t = by + 11, b = by + SCREEN_BTN - 11;
+  const third = (r - l) / 3, fold = 3;   // three panels, each tilted the other way from the one beside it
+  ctx.strokeStyle = '#aaf';
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(l, t + fold);
+  ctx.lineTo(l + third, t);
+  ctx.lineTo(l + 2 * third, t + fold);
+  ctx.lineTo(r, t);
+  ctx.lineTo(r, b - fold);
+  ctx.lineTo(l + 2 * third, b);
+  ctx.lineTo(l + third, b - fold);
+  ctx.lineTo(l, b);
+  ctx.closePath();
+  ctx.moveTo(l + third, t);
+  ctx.lineTo(l + third, b - fold);
+  ctx.moveTo(l + 2 * third, t + fold);
+  ctx.lineTo(l + 2 * third, b);
+  ctx.stroke();
+  ctx.lineJoin = 'miter';
+  ctx.globalAlpha = 1;
 }
 
 // The fullscreen button: four corner marks that point outward to enter
 // fullscreen and inward to leave it, yellow while the screen is being kept on
 function drawScreenButton(panel) {
   const size = SCREEN_BTN;
-  const bx = panel.x + panel.w - size - (SCREEN_BTN_TAP - size) / 2;
-  const by = panel.y + (panel.h - size) / 2;
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(170, 170, 255, 0.5)';
-  ctx.strokeRect(bx + 1, by + 1, size - 2, size - 2);
+  const { bx, by } = drawButtonFrame(panel, 0);
 
   const cx = bx + size / 2, cy = by + size / 2;
   const on = CAN_FULLSCREEN ? fullscreenNow() : stayAwake;
@@ -1819,15 +2254,16 @@ function drawScreenButton(panel) {
 }
 
 // Bottom panel: arrow, name, distance and direction to the nearest undiscovered
-// site, and the fullscreen button at its right end.
+// site, and the map and fullscreen buttons at its right end.
 // The map is drawn north-up, so the arrow points the way to walk on screen.
 function drawCompass(vw, vh) {
   const panel = compassRect(vw, vh);
   const { x, y, w, h } = panel;
   ctx.fillStyle = 'rgba(0, 0, 20, 0.7)';
   ctx.fillRect(x, y, w, h);
+  drawMapButton(panel);
   drawScreenButton(panel);
-  const textRight = x + w - SCREEN_BTN_TAP - 4;   // text stays left of the button
+  const textRight = x + w - 2 * SCREEN_BTN_TAP - 4;   // text stays left of the buttons
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 
@@ -2188,7 +2624,7 @@ function drawCreature(c, pos, entry, img, footX, footY, nowMs, dart, flash) {
     drawFrame(attackSheet(img, w, h), dart.arm * w, facingRow(pos.faceX, pos.faceY) * h, w, h, dx, dy, false, flash);
   } else {
     // Walk sheet like the player's; the big ones are drawn at the same scale, just from larger frames
-    const frame = pos.moving ? Math.floor((nowMs + c.seed % 1000) / ANIM_MS) % f.columns : 1;
+    const frame = pos.moving ? WALK_FRAMES[Math.floor((nowMs + c.seed % 1000) / ANIM_MS) % WALK_FRAMES.length] : 1;
     drawFrame(img, frame * w, facingRow(pos.faceX, pos.faceY) * h, w, h, dx, dy, false, flash);
   }
 }
@@ -2377,6 +2813,10 @@ function render() {
 function resize() {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
+  if (map.open) {
+    mapCanvas.width = window.innerWidth;
+    mapCanvas.height = window.innerHeight;
+  }
 }
 window.addEventListener('resize', resize);
 
@@ -2387,10 +2827,12 @@ let lastTime = 0;
 function loop(timestamp) {
   const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
   lastTime = timestamp;
-  // While the builder is open it covers the screen and the game waits
+  // While the builder is open it covers the screen and the game waits.
+  // While the map is open it covers the screen too, but the game goes on under it.
   if (!building) {
     update(dt);
-    render();
+    if (map.open) drawMap(timestamp);
+    else render();
   }
   requestAnimationFrame(loop);
 }
@@ -2400,6 +2842,7 @@ function loop(timestamp) {
 // ============================================================
 async function init() {
   resize();
+  loadSeen();
 
   await Promise.all([
     loadImg('kenney', 'tiles/Kenney.png'),
