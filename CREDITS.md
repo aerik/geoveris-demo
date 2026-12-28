@@ -8,7 +8,7 @@ terms.
 from, or regenerated in the repository, update this file in the same change.
 Each entry names the files it covers so a missing one is easy to spot.
 
-Last checked against the repository: 2026-12-23.
+Last checked against the repository: 2026-12-27.
 
 ---
 
@@ -36,6 +36,7 @@ Last checked against the repository: 2026-12-23.
 
 - **Files:**
   - `client/sprites/creature/small/` (23 files): small creatures
+  - `client/sprites/item/` (11 files): pictures of the things a player carries
   - `client/prototype/tiles/Floor.png`, `Ground0.png`, `Hill0.png`, `Tree0.png`,
     `Wall.png`: terrain sheets
 - **Author:** DragonDePlatino. Palette by DawnBringer.
@@ -46,9 +47,16 @@ Last checked against the repository: 2026-12-23.
     `Characters` sheets and put side by side in a file of its own, by
     `tools/build_creatures.py`. The pixels are unchanged. The file names
     (rat, wolf and so on) are ours; the pack does not name its sprites.
+  - Item pictures: each one was cut out of the pack's `Items` sheets
+    (`ShortWep`, `MedWep`, `LongWep`, `Potion`, `Money`, `Chest0`) and put in a
+    file of its own, by `tools/build_item_icons.py`. The pixels are unchanged.
+    The file names (sword, potion and so on), and which picture stands for
+    which item, are ours.
   - Terrain sheets: none.
 - **Used for:** the small creatures are drawn by the prototype as the small,
-  common creatures of the world. The terrain sheets are not drawn by the game
+  common creatures of the world. The item pictures are shown in the
+  prototype's pack screen, as the coins and potions lying on the ground, and
+  beside the gold and load counts. The terrain sheets are not drawn by the game
   (the prototype stopped using them on 2026-12-22); they can still be browsed
   in `client/prototype/tileviewer.html`.
 - **Author's request:** the pack's README asks anyone who uses the tileset to
@@ -117,6 +125,24 @@ Last checked against the repository: 2026-12-23.
 - **License:** because they include OGA-BY 3.0 clothing and hair, these files
   carry that license's attribution requirement.
 - **Used for:** humanoid monsters in the prototype.
+
+---
+
+## Our own art
+
+Not third-party work. Listed so that nobody goes looking for a source.
+
+### Held weapons
+
+- **Files:** `client/sprites/weapon/` (6 files): `axe.png`, `club.png`,
+  `dagger.png`, `spear.png`, `staff.png`, `sword.png`
+- **Made by:** `tools/make_weapons.py`, which draws each one pixel by pixel
+  from small pictures written in the script itself. No third-party art goes
+  into them. Where the hand is in each frame was read off the slim bodies of
+  the Cabbit Bases Collection, so that the weapons fit those bodies, and the
+  outline color of the wooden ones is the one the Cabbit canes use.
+- **Used for:** the weapon in the hand of the player's character in the
+  prototype.
 
 ---
 

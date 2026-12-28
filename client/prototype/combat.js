@@ -7,11 +7,16 @@
  *   guard:  take much less from its hit, then hit back lightly. Guarding a
  *           heavy blow leaves the creature open, and the hit back is a full one.
  *   back:   leave the fight. It always works and costs one parting hit.
+ * A player who carries a healing potion has a fourth choice:
+ *   drink:  get health back, and take the creature's hit in full.
+ *
+ * What the player is using counts too: a weapon in hand adds its power to
+ * every strike (see items.js).
  *
  * Everything that happens follows from a seed and the list of choices made.
  * There is no clock and nothing is rolled at the moment of play, so a fight
- * can be replayed from { seed, levels, health, choices } and must come out the
- * same. That is what would let a server check a fight it did not watch.
+ * can be replayed from { seed, levels, health, gear, choices } and must come
+ * out the same. That is what would let a server check a fight it did not watch.
  *
  * This file has no drawing code. The page shows the fight; this says what happens.
  *
@@ -57,6 +62,7 @@ const BEYOND = 4;               // a creature this many levels above the player 
 const S_FIGHT = 110, S_INTENT = 111, S_PLAYER = 112, S_CREATURE = 113, S_INTENT_LINE = 114;
 
 const CHOICES = ['strike', 'guard', 'back'];
+const DRINK = 'drink:';         // a fourth choice is this followed by the health the potion gives back, as in 'drink:10'
 
 // What the player reads before each round, by intent. {n} is the creature's name.
 // A line must tell the two intents apart without the player having to learn it.
@@ -111,15 +117,26 @@ function fightSeed(creatureSeed, second) {
   return Math.floor(hash(creatureSeed, second, S_FIGHT) * 0x7fffffff);
 }
 
+// What the things a player is using add, from whatever was given for them:
+// { power }, the wielded weapon's, a whole number and never less than nothing
+function gearOf(gear) {
+  const power = gear && typeof gear.power === 'number' && gear.power > 0 ? Math.floor(gear.power) : 0;
+  return { power };
+}
+
 // Begin a fight. playerHealth is what the player has left, a whole number.
+// gear is what the player is using, as items.js gives it: { power }. Left
+// out, the player fights with bare hands.
 // Returns the state that step() moves on:
-//   { seed, round, player: { level, health, max, strike }, creature: { level, health, max, damage },
+//   { seed, round, player: { level, health, max, strike, power }, creature: { level, health, max, damage },
 //     intent: 'attack' | 'heavy' | null, over: null | 'won' | 'lost' | 'left', choices: [] }
-function start(seed, playerLevel, playerHealth, creatureLevel) {
-  const p = playerStats(playerLevel), c = creatureStats(creatureLevel);
+// strike already has the weapon's power in it.
+function start(seed, playerLevel, playerHealth, creatureLevel, gear) {
+  const p = playerStats(playerLevel), c = creatureStats(creatureLevel), g = gearOf(gear);
   return {
     seed, round: 0,
-    player: { level: playerLevel, health: Math.max(1, Math.min(Math.floor(playerHealth), p.health)), max: p.health, strike: p.strike },
+    player: { level: playerLevel, health: Math.max(1, Math.min(Math.floor(playerHealth), p.health)), max: p.health,
+      strike: p.strike + g.power, power: g.power },
     creature: { level: creatureLevel, health: c.health, max: c.health, damage: c.damage },
     intent: intentAt(seed, 0),
     over: null,
@@ -127,13 +144,28 @@ function start(seed, playerLevel, playerHealth, creatureLevel) {
   };
 }
 
+// The choice that drinks a potion giving back `health`
+function drink(health) {
+  return DRINK + Math.floor(health);
+}
+
+// The health a drink choice gives back, or 0 if `choice` is not one
+function drinkOf(choice) {
+  if (typeof choice !== 'string' || choice.indexOf(DRINK) !== 0) return 0;
+  const text = choice.slice(DRINK.length), n = /^[1-9][0-9]{0,5}$/.test(text) ? parseInt(text, 10) : 0;
+  return n;
+}
+
 // Play one round. Changes `state` and returns what happened, in order, as a list of
 //   { by: 'player' | 'creature', kind, damage, guarded }
-// kind is 'strike', 'jab' or 'counter' for the player and 'attack', 'heavy' or
-// 'parting' for the creature. guarded is true for a creature's hit that the
-// player took on their guard.
+// kind is 'strike', 'jab', 'counter' or 'drink' for the player and 'attack',
+// 'heavy' or 'parting' for the creature. guarded is true for a creature's hit
+// that the player took on their guard. A drink does no damage; it has
+// `healed`, the health it gave back, which is less than the potion's power
+// when the player was nearly whole.
 function step(state, choice) {
-  if (CHOICES.indexOf(choice) < 0) throw new Error('Unknown choice: ' + choice);
+  const potion = drinkOf(choice);
+  if (CHOICES.indexOf(choice) < 0 && !potion) throw new Error('Unknown choice: ' + choice);
   const events = [];
   if (state.over) return events;
   const p = state.player, c = state.creature;
@@ -162,6 +194,12 @@ function step(state, choice) {
   } else if (choice === 'strike') {
     playerHits('strike', 1);
     if (!state.over) creatureHits(heavy ? 'heavy' : 'attack', heavy ? HEAVY_FACTOR : 1, false);
+  } else if (potion) {
+    // Drinking takes the round: the health comes back first, then the creature's hit lands in full
+    const healed = Math.min(potion, p.max - p.health);
+    p.health += healed;
+    events.push({ by: 'player', kind: 'drink', damage: 0, healed, guarded: false });
+    creatureHits(heavy ? 'heavy' : 'attack', heavy ? HEAVY_FACTOR : 1, false);
   } else {
     creatureHits(heavy ? 'heavy' : 'attack', heavy ? HEAVY_FACTOR * GUARD_TAKES_HEAVY : GUARD_TAKES, true);
     if (!state.over) playerHits(heavy ? 'counter' : 'jab', heavy ? GUARD_COUNTER : GUARD_JAB);
@@ -175,8 +213,8 @@ function step(state, choice) {
 
 // The whole of a fight from its beginning and the choices made in it. Returns
 // the state it ends in. This is what a server would run to check a fight.
-function replay(seed, playerLevel, playerHealth, creatureLevel, choices) {
-  const state = start(seed, playerLevel, playerHealth, creatureLevel);
+function replay(seed, playerLevel, playerHealth, creatureLevel, choices, gear) {
+  const state = start(seed, playerLevel, playerHealth, creatureLevel, gear);
   for (const choice of choices) {
     if (state.over) break;
     step(state, choice);
@@ -218,7 +256,7 @@ function award(level, xp, creatureLevel) {
 }
 
 const Combat = {
-  playerStats, creatureStats, beyond, fightSeed, start, step, replay, intentAt, intentLine, ignoreHit,
+  playerStats, creatureStats, beyond, fightSeed, start, step, replay, drink, drinkOf, intentAt, intentLine, ignoreHit,
   xpFor, xpToNext, award,
   CHOICES, INTENT_LINES, HEAVY_CHANCE, BEYOND,
 };

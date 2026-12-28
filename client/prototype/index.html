@@ -27,7 +27,7 @@ canvas {
 }
 #about, #remake {
   position: fixed;
-  top: 50px;
+  top: 70px;
   right: 4px;
   color: #aaf;
   font: 10px monospace;
@@ -37,7 +37,7 @@ canvas {
   text-decoration: none;
   z-index: 10;
 }
-#remake { top: 72px; }
+#remake { top: 92px; }
 #remake[hidden] { display: none; }
 
 /* The map of where the player has been. It covers the game. */
@@ -69,6 +69,86 @@ canvas {
   padding: 12px 16px;
   cursor: pointer;
 }
+
+/* What the player carries. It covers the game. */
+#pack {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: #0b0b1e;
+  color: #dde;
+  font: 13px monospace;
+  display: flex;
+  justify-content: center;
+}
+#pack[hidden] { display: none; }
+#pack-box {
+  width: 100%;
+  max-width: 460px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+#pack-top { display: flex; gap: 10px; }
+#pack-preview {
+  flex: none;
+  width: 72px;
+  height: 96px;
+  background: rgba(170, 170, 255, 0.12);
+  border: 1px solid #446;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#pack-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+#pack h1 { font: bold 16px monospace; color: #fd5; }
+#pack-gold { color: #fd5; }
+#pack-using { color: #aaf; font-size: 12px; }
+#pack button {
+  font: 13px monospace;
+  color: #dde;
+  background: #22224a;
+  border: 1px solid #558;
+  border-radius: 4px;
+  padding: 9px 8px;
+  cursor: pointer;
+}
+#pack button:disabled { opacity: 0.4; cursor: default; }
+#pack-list {
+  flex: 1;
+  overflow-y: auto;
+  touch-action: pan-y;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#pack-list .empty, #pack-list .hint { color: #aaf; padding: 16px 4px; line-height: 1.5; }
+#pack-list .hint { padding: 0 2px; font-size: 11px; }
+#pack-list .row {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 4px 6px;
+  background: #151530;
+  border: 1px solid #446;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#pack-list .row.on { border-color: #fd5; }
+#pack-list .row.picked { background: #3a3560; }
+#pack-list .pic { flex: none; width: 48px; height: 48px; display: flex; justify-content: center; align-items: center; }
+#pack-list .what { flex: 1; min-width: 0; }
+#pack-list .what b { color: #fff; }
+#pack-list .what i { color: #fd5; font-style: normal; }
+#pack-list .what small { display: block; color: #aaf; font-size: 11px; margin-top: 3px; }
+#pack-list .acts { flex: none; width: 100%; display: flex; gap: 8px; padding-bottom: 2px; }
+#pack-list .acts button { flex: 1; }
+#pack-list .acts button.sure { background: #6a2222; border-color: #a55; color: #fff; }
+#pack-foot { display: flex; }
+#pack #pack-close { flex: 1; padding: 12px; }
 
 /* The screen where the player makes their character. It covers the game. */
 #builder {
@@ -157,6 +237,21 @@ canvas {
     <button id="map-close" type="button">Close</button>
   </div>
 </div>
+<div id="pack" hidden>
+  <div id="pack-box">
+    <div id="pack-top">
+      <canvas id="pack-preview" width="24" height="32" title="Tap to turn"></canvas>
+      <div id="pack-side">
+        <h1>Pack</h1>
+        <div id="pack-gold"></div>
+        <div id="pack-load"></div>
+        <div id="pack-using"></div>
+      </div>
+    </div>
+    <div id="pack-list"></div>
+    <div id="pack-foot"><button id="pack-close" type="button">Close</button></div>
+  </div>
+</div>
 <div id="builder" hidden>
   <div id="builder-box">
     <div id="builder-top">
@@ -181,6 +276,7 @@ canvas {
 <script src="combat.js"></script>
 <script src="chargen.js"></script>
 <script src="travel.js"></script>
+<script src="items.js"></script>
 <script>
 'use strict';
 
@@ -213,6 +309,7 @@ const GPS_STEP_SAMPLES = 10;    // raw fix-to-fix steps kept for the debug avera
 const SITE_SCAN_MS = 500;       // how often the list of nearby sites is refreshed
 const SITE_SCAN_RANGE = 5;      // site grid squares searched each way (about 1 km)
 const BANNER_MS = 5000;         // how long the "discovered" banner stays up
+const BANNER_TOP = 116;         // screen pixels from the top of the screen to the banner: below the player's box and the links under it
 const DISCOVER_INSET = 1;       // tiles; a site's center must be this far inside the left, right and bottom of the view to count as seen
 const DISCOVER_TOP_INSET = 2;   // tiles; more room at the top, because the site's name is drawn above its center
 const DISCOVER_MAX_DIST = 12;   // tiles; never discovered from further than this, however large the screen
@@ -284,7 +381,21 @@ const NUMBER_MS = 800;          // how long the amount of a hit floats above who
 const NUMBER_RISE = 26;         // screen pixels it rises in that time
 const ARM_CUT = 22;             // of a 32-row walk frame: rows above this are the upper body, used to build attack frames
 const FEET_TOP = 26;            // of a 32-row walk frame: rows from here down are the feet, which show where the legs are
-const HUD_W = 100;              // screen pixels; width of the player's level and health box
+const HUD_W = 112;              // screen pixels; width of the player's box: level, health, gold and load. A tap on it opens the pack.
+const HUD_H = 62;               // screen pixels; its height
+const HUD_MARGIN = 4;           // screen pixels; its gap from the top and the right of the screen
+
+// What the player carries. What there is and what is found where are in items.js; these are the page's side of it.
+const PACK_KEY = 'geoveris.pack';      // localStorage key for the pack: gold, items, what is wielded and worn
+const OPENED_KEY = 'geoveris.opened';  // localStorage key for the ids of the places whose find the player has taken
+const PICKED_KEY = 'geoveris.picked';  // localStorage key for the things picked up off the ground today
+const FIND_SCAN_MS = 500;       // how often the list of things lying nearby is refreshed
+const FIND_MARGIN = 2;          // tiles beyond the screen edge to look for them
+const PICKUP_REACH = 2;         // tiles; the character picks up what lies this close
+const GLINT_MS = 1400;          // how long one pulse of the ring around something lying on the ground takes
+const GOLD_COLOR = '#fd5';
+const DROP_SURE_MS = 2500;      // how long a Drop button waits for its second tap
+const ICON_PX = 16;             // size of an item picture
 const WARN_COLOR = '#f96';      // text that warns: a heavy blow coming, a creature far beyond the player
 const HEALTH_COLOR = '#5c5', HURT_COLOR = '#e55', XP_COLOR = '#fd5', BAR_BACK = 'rgba(170, 170, 255, 0.2)';
 
@@ -602,16 +713,17 @@ function tintedPart(path, tint) {
   return loading;
 }
 
-// The parts of character `c`, loaded, bottom first
-async function partsOf(c) {
-  const parts = charGen.sheets(c).map(s => s.tint ? tintedPart(s.path, s.tint) : partImage(s.path));
+// The parts of character `c`, loaded, bottom first. wearing: found clothing
+// put on over the character's own, as chargen.js takes it, if any.
+async function partsOf(c, wearing) {
+  const parts = charGen.sheets(c, wearing).map(s => s.tint ? tintedPart(s.path, s.tint) : partImage(s.path));
   return (await Promise.all(parts)).filter(Boolean);
 }
 
 // The walk sheet of character `c`: its parts drawn on top of each other.
 // Null if not even the body would load.
-async function composeSheet(c) {
-  const parts = await partsOf(c);
+async function composeSheet(c, wearing) {
+  const parts = await partsOf(c, wearing);
   if (!parts.length) return null;
   const sheet = document.createElement('canvas');
   sheet.width = CHAR_W * 3;
@@ -619,6 +731,43 @@ async function composeSheet(c) {
   const g = sheet.getContext('2d');
   for (const img of parts) g.drawImage(img, 0, 0);
   return sheet;
+}
+
+// Make the pictures of the player's character again: what the builder made,
+// with the found clothing it wears and the weapon it holds (see items.js).
+// Called whenever any of those changes.
+//   images.character        the walk sheet, weapon in hand
+//   images.characterAttack  its attack frames. The weapon is not put through
+//                           attackSheet() with the body, which would cut a
+//                           long one in two at the waist: it is drawn over
+//                           the finished frames, a pixel higher where the
+//                           upper body is lifted.
+let dressings = 0;         // counts calls, so that a slow one does not overwrite a later one
+async function dress() {
+  const turn = ++dressings;
+  const body = charGen && character ? await composeSheet(character, Items.wearing(pack)) : null;
+  const weapon = pack.wield ? await partImage('weapon/' + pack.wield + '.png') : null;
+  if (turn !== dressings) return;
+  const bare = body || images.plain;   // the plain body, if the parts would not load
+  if (!bare) return;
+  const walk = document.createElement('canvas');
+  walk.width = CHAR_W * 3;
+  walk.height = CHAR_H * 4;
+  const g = walk.getContext('2d');
+  g.drawImage(bare, 0, 0);
+  const attack = buildAttackSheet(bare, CHAR_W, CHAR_H);
+  if (weapon) {
+    g.drawImage(weapon, 0, 0);
+    const a = attack.getContext('2d');
+    for (let row = 0; row < 4; row++) {
+      const top = row * CHAR_H;
+      a.drawImage(weapon, CHAR_W, top, CHAR_W, CHAR_H, CHAR_W, top, CHAR_W, CHAR_H);
+      for (const col of [0, 2]) a.drawImage(weapon, col * CHAR_W, top + 1, CHAR_W, CHAR_H - 1, col * CHAR_W, top, CHAR_W, CHAR_H - 1);
+    }
+  }
+  images.character = walk;
+  images.characterAttack = attack;
+  if (packUi.open) drawPackPreview();
 }
 
 function savedCharacter() {
@@ -633,15 +782,14 @@ function savedCharacter() {
 // Called once at the start: the character kept on this device, or, the first
 // time, the builder. Resolves when there is a character to play.
 async function chooseCharacter() {
-  if (!charGen) return;   // no parts: the plain body loaded as images.character stays
+  if (!charGen) return dress();   // no parts: the plain body is played, with whatever it holds
   const remake = document.getElementById('remake');
   remake.hidden = false;
   remake.addEventListener('click', e => { e.preventDefault(); if (!building) openBuilder(false); });
   const saved = savedCharacter();
   if (!saved) return openBuilder(true);
   character = saved;
-  const sheet = await composeSheet(saved);
-  if (sheet) images.character = sheet;
+  await dress();
 }
 
 // Open the builder. first: true for a new player, who gets a character put
@@ -666,10 +814,8 @@ async function closeBuilder(keep) {
   if (!building) return;
   if (keep) {
     builder.draft.name = builder.name.value;
-    const made = charGen.clean(builder.draft);
-    const sheet = await composeSheet(made);
-    character = made;
-    if (sheet) images.character = sheet;
+    character = charGen.clean(builder.draft);
+    await dress();
     try {
       localStorage.setItem(CHARACTER_KEY, JSON.stringify(character));
     } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
@@ -818,6 +964,14 @@ let pending = [];               // things to do at a set moment: { at, fn }, soo
 let blowsEnd = 0;               // performance.now() time at which the blows now being shown are over
 let blowCount = 0;              // blows shown so far, so that an attacker uses each arm in turn
 
+// What the player carries
+let pack = loadPack();          // see items.js for what a pack holds
+let opened = loadSet(OPENED_KEY);   // ids of the places whose find the player has taken
+let picked = loadPicked();      // { day, ids }: the things picked up off the ground on that day
+let nearbyFinds = [];           // things lying on the ground on or near the screen, refreshed every FIND_SCAN_MS
+let lastFindScan = 0;
+const tooFull = new Set();      // finds and places the player has been told their pack is too full for, until the pack changes
+
 let charPos = null;        // { x, y } world coords
 let cameraPos = null;      // { x, y } world coords
 let charDir = 0;           // Spritesheet rows: 0=up(N), 1=right(E), 2=down(S), 3=left(W)
@@ -831,7 +985,7 @@ let animTimer = 0;
 const keys = {};
 let touchOrigin = null;
 let touchVec = { x: 0, y: 0 };
-let buttonTouch = null;   // the compass panel button ('map' or 'screen') a touch began on, while that touch is down
+let buttonTouch = null;   // the button ('map' or 'screen' on the compass panel, or 'pack', the player's box) a touch began on, while that touch is down
 let steered = false;      // true once the player has moved the character by joystick or keys
 let tapStart = null;      // { x, y, t } of a touch that may still turn out to be a tap
 
@@ -1188,7 +1342,10 @@ function updateSites(now) {
   targetSite = null;
   for (const site of nearbySites) {
     if (discovered.has(site.id)) {
-      if (site.type === 'village' && Math.hypot(site.x - charPos.x, site.y - charPos.y) <= site.radius) restAt(site, now);
+      if (Math.hypot(site.x - charPos.x, site.y - charPos.y) <= site.radius) {
+        visitSite(site, now);
+        if (site.type === 'village') restAt(site, now);
+      }
       continue;
     }
     if (siteInView(site)) {
@@ -1295,6 +1452,178 @@ function saveDefeated() {
   try {
     localStorage.setItem(DEFEATED_KEY, JSON.stringify([...defeated]));
   } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+// ============================================================
+// WHAT THE PLAYER CARRIES
+// items.js says what there is, what a pack holds and what is found where;
+// this keeps the pack on the device, picks things up, and shows what was got.
+// ============================================================
+function loadPack() {
+  try {
+    return Items.clean(JSON.parse(localStorage.getItem(PACK_KEY) || 'null'));
+  } catch (e) {
+    return Items.emptyPack();
+  }
+}
+
+// Keep the pack as it now is. Called after every change to it.
+function savePack() {
+  tooFull.clear();   // whatever did not fit before may fit now, and is worth saying again if not
+  try {
+    localStorage.setItem(PACK_KEY, JSON.stringify(pack));
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+// Something was picked up. The game goes on under the pack screen, so it may be open and showing the pack as it was.
+function packGained() {
+  savePack();
+  if (packUi.open) showPack();
+}
+
+// The things picked up off the ground today. Each day's finds are new, so
+// what was picked up on an earlier day is forgotten.
+function loadPicked() {
+  const day = Items.dayOf(Date.now() / 1000);
+  try {
+    const saved = JSON.parse(localStorage.getItem(PICKED_KEY) || 'null');
+    if (saved && saved.day === day && Array.isArray(saved.ids)) return { day, ids: new Set(saved.ids) };
+  } catch (e) { /* nothing usable saved */ }
+  return { day, ids: new Set() };
+}
+
+function savePicked() {
+  try {
+    localStorage.setItem(PICKED_KEY, JSON.stringify({ day: picked.day, ids: [...picked.ids] }));
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+// The picture of an item ('sword'), or of one gold piece ('coin'), a few
+// ('gold') or the bag ('bag'), or null if it has not arrived yet
+const itemImages = {};      // name -> Image, or null while it is loading
+function itemImage(name) {
+  const have = itemImages[name];
+  if (have !== undefined) return have;
+  itemImages[name] = null;
+  const img = new Image();
+  img.onload = () => { itemImages[name] = img; };
+  img.src = SPRITE_PATH + 'item/' + name + '.png';
+  return null;
+}
+
+// "A sword", "An axe": an item's name as it reads in a sentence
+function aThing(id) {
+  const name = Items.get(id).name;
+  return ('AEIOU'.includes(name.charAt(0)) ? 'An ' : 'A ') + name.charAt(0).toLowerCase() + name.slice(1);
+}
+
+// What was got, in a few words: "12 gold, Dagger". got is what Items.take()
+// returned. Null if nothing was. What there was no room for is named too.
+function lootLine(got) {
+  const parts = [];
+  if (got.gold) parts.push(got.gold + ' gold');
+  for (const id of got.taken) parts.push(Items.get(id).name);
+  let line = parts.join(', ');
+  if (got.left.length) line += (line ? '. ' : '') + 'No room for: ' + got.left.map(id => Items.get(id).name).join(', ');
+  return line || null;
+}
+
+// What generated tile (x, y) is: its ground family, the population around it
+// and its decoration, or null while its geodata has not loaded
+function tileAt(x, y) {
+  const CH = WorldGen.CHUNK, kx = Math.floor(x / CH), ky = Math.floor(y / CH);
+  const chunk = world.chunk(kx, ky);
+  if (chunk.pending) return null;
+  const i = (y - ky * CH) * CH + (x - kx * CH);
+  return { fam: chunk.fam[i], pop: chunk.pop[i], decor: chunk.decor[i] };
+}
+
+// True if something can lie on tile (x, y) to be picked up: open ground, not water, with nothing standing on it
+const WET = [WorldGen.FAMILIES.indexOf('deep'), WorldGen.FAMILIES.indexOf('water')];
+function openGround(x, y) {
+  const tile = tileAt(x, y);
+  return tile !== null && WET.indexOf(tile.fam) < 0 && tile.decor === 0;
+}
+
+// Things lying on the ground: refresh the list of those nearby, and pick up
+// whatever the character has reached. At the test location nothing is picked
+// up until the player steers the character, as with the map.
+function updateFinds(now) {
+  const day = Items.dayOf(Date.now() / 1000);
+  if (picked.day !== day) {
+    picked = { day, ids: new Set() };
+    savePicked();
+    lastFindScan = 0;
+  }
+  if (now - lastFindScan >= FIND_SCAN_MS || !lastFindScan) {
+    lastFindScan = now;
+    const reach = Math.ceil(Math.max(canvas.width, canvas.height) / PX_PER_TILE / 2) + FIND_MARGIN;
+    // Nothing lies in a village or at a cave: buildings stand there, and such a place has a find of its own
+    nearbyFinds = Items.findsNear(Math.floor(charPos.x), Math.floor(charPos.y), reach, day)
+      .filter(find => !picked.ids.has(find.id) && openGround(find.x, find.y) &&
+        !nearbySites.some(site => Math.hypot(site.x - find.x, site.y - find.y) <= site.radius));
+  }
+  if (usingFallback && !steered) return;
+  for (const find of nearbyFinds) {
+    if (Math.hypot(find.x - charPos.x, find.y - charPos.y) > PICKUP_REACH) continue;
+    if (!Items.fits(pack, find)) {
+      if (!tooFull.has(find.id)) {
+        tooFull.add(find.id);
+        banner = { text: aThing(find.items[0]) + ' lies here', sub: 'Your pack is too full to take it', until: now + BANNER_MS };
+      }
+      continue;
+    }
+    Items.take(pack, find);
+    packGained();
+    picked.ids.add(find.id);
+    savePicked();
+    nearbyFinds = nearbyFinds.filter(other => other !== find);
+    const text = find.gold === 1 ? 'Found a gold piece' : find.gold ? `Found ${find.gold} gold pieces` : 'Found ' + aThing(find.items[0]).toLowerCase();
+    banner = { text, until: now + HINT_MS };
+    if (find.gold) {
+      effects.push({ kind: 'number', text: '+' + find.gold, x: find.x, y: find.y, up: 0, gold: true, start: now, end: now + NUMBER_MS });
+    }
+    break;   // the list has changed under the loop; anything else in reach is picked up next frame
+  }
+}
+
+// The player has walked into a place they have discovered. The first time,
+// they get what it holds, if they can carry it; if not, it waits for them.
+function visitSite(site, now) {
+  if (opened.has(site.id) || (usingFallback && !steered)) return;
+  const tile = tileAt(Math.floor(site.x), Math.floor(site.y));
+  if (!tile) return;
+  // How wild the place is, as for a creature living there. Offline, nothing
+  // comes from beyond the level a player can reach.
+  let level = CreatureGen.MAX_LEVEL - tile.pop;
+  if (OFFLINE) level = Math.min(level, OFFLINE_MAX_LEVEL);
+  const at = site.id.split(',');
+  const find = Items.siteFind(parseInt(at[0], 10), parseInt(at[1], 10), site.type, level);
+  if (!Items.fits(pack, find)) {
+    if (!tooFull.has(site.id)) {
+      tooFull.add(site.id);
+      banner = { text: 'Something is hidden at ' + site.name, sub: 'Your pack is too full to take it', until: now + BANNER_MS };
+    }
+    return;
+  }
+  const got = Items.take(pack, find);
+  packGained();
+  opened.add(site.id);
+  saveSet(OPENED_KEY, opened);
+  banner = { text: 'Found at ' + site.name, sub: lootLine(got), until: now + BANNER_MS };
+}
+
+// Drink a potion from the pack, outside a fight: its health comes back, and
+// with enough of it a knocked-out player is back on their feet
+function drinkPotion(id) {
+  const item = Items.get(id);
+  if (!item || item.kind !== 'potion' || !Items.count(pack, id) || !hurt() || (meeting && meeting.fight)) return;
+  const max = maxHealth();
+  Items.remove(pack, id);
+  savePack();
+  player.health = Math.min(max, player.health + item.power);
+  if (player.out && player.health >= max * REVIVE_SHARE) player.out = false;
+  savePlayer();
 }
 
 // ============================================================
@@ -1413,12 +1742,22 @@ function meetButtons(r) {
   };
 }
 
-// During a fight: the three choices in a row along the bottom of the panel,
-// named as combat.js names them
+// During a fight: the choices in a row along the bottom of the panel, named
+// as combat.js names them. A player who carries a healing potion has a
+// fourth, drink, between guarding and backing off.
 function fightButtons(r) {
-  const gap = 6, w = (r.w - 16 - 2 * gap) / 3, y = r.y + r.h - 8 - FIGHT_BTN_H;
-  const at = (i) => ({ x: r.x + 8 + i * (w + gap), y, w, h: FIGHT_BTN_H });
-  return { strike: at(0), guard: at(1), back: at(2) };
+  const names = Items.potionFor(pack, 1) ? ['strike', 'guard', 'drink', 'back'] : ['strike', 'guard', 'back'];
+  const gap = 6, w = (r.w - 16 - (names.length - 1) * gap) / names.length, y = r.y + r.h - 8 - FIGHT_BTN_H;
+  const buttons = {};
+  names.forEach((name, i) => { buttons[name] = { x: r.x + 8 + i * (w + gap), y, w, h: FIGHT_BTN_H }; });
+  return buttons;
+}
+
+// How many healing potions of any strength the player carries
+function potionCount() {
+  let n = 0;
+  for (const entry of Items.contents(pack)) if (entry.item.kind === 'potion') n += entry.count;
+  return n;
 }
 
 // "about 320 m to the north-east": where world point (x, y) is from the character, in real meters
@@ -1503,7 +1842,9 @@ function meet(view, challenge) {
     text: CreatureGen.lineFor(c, t), isNew, canTalk: CreatureGen.canTalk(c, t), canFight: CreatureGen.canFight(c, t),
     canHeal: CreatureGen.canHeal(c, t),
     knows: null, told: 0, challenge, fight: null, closedIn: false, foeHealth: 0, round: [] };
-  closeMap();   // a creature that comes up while the player is reading the map is not to be missed
+  // A creature that comes up while the player is reading the map or looking through their pack is not to be missed
+  closeMap();
+  closePack();
 }
 
 // Stop dealing with the creature being met. Leaving a fight is backing off
@@ -1534,7 +1875,7 @@ function startFight() {
   const view = creatureViews.find(v => v.c.id === meeting.id);
   if (!view || player.out || !meeting.canFight) return;
   const seed = Combat.fightSeed(view.c.seed, Math.floor(Date.now() / 1000));
-  meeting.fight = Combat.start(seed, player.level, player.health, view.c.level);
+  meeting.fight = Combat.start(seed, player.level, player.health, view.c.level, Items.gear(pack));
   meeting.foeHealth = meeting.fight.creature.health;
   meeting.round = [];
 }
@@ -1550,8 +1891,22 @@ function fightChoice(choice, force) {
   showBlows(m.id, events, f.over ? () => endFight(m) : null);
 }
 
+// Drink a potion in a fight, which takes the round: the one that best mends
+// what the player has lost. Nothing happens at full health, or while the
+// blows of the last round are still being shown.
+function drinkInFight() {
+  const f = meeting.fight;
+  if (f.over || performance.now() < blowsEnd || f.player.health >= f.player.max) return;
+  const id = Items.potionFor(pack, f.player.max - f.player.health);
+  if (!id) return;
+  Items.remove(pack, id);
+  savePack();
+  fightChoice(Combat.drink(Items.get(id).power), false);
+}
+
 // One line for one blow of a round
 function blowText(e) {
+  if (e.kind === 'drink') return `You drink, and ${e.healed} health comes back.`;
   if (e.by === 'player') {
     return e.kind === 'strike' ? `You strike for ${e.damage}.`
       : e.kind === 'counter' ? `Wide open! You strike for ${e.damage}.` : `You jab back for ${e.damage}.`;
@@ -1576,7 +1931,10 @@ function endFight(m) {
     saveDefeated();
     nearbyCreatures = nearbyCreatures.filter(c => c.id !== m.id);
     creatureViews = creatureViews.filter(v => v.c.id !== m.id);
-    banner = { text: `${m.title} beaten: +${won.gained} xp` + (won.levelsUp ? `. Level ${won.level}!` : ''), until: now + BANNER_MS };
+    // What it leaves behind follows from the fight's own seed, as the fight did
+    const got = Items.take(pack, Items.drop(f.seed, f.creature.level));
+    savePack();
+    banner = { text: `${m.title} beaten: +${won.gained} xp` + (won.levelsUp ? `. Level ${won.level}!` : ''), sub: lootLine(got), until: now + BANNER_MS };
   } else {
     passed.set(m.id, Date.now() + PASS_MS);
     if (f.over === 'lost') {
@@ -1612,6 +1970,13 @@ function actorTop(who) {
 function showBlows(creatureId, events, then) {
   let at = Math.max(performance.now(), blowsEnd);
   for (const e of events) {
+    if (e.kind === 'drink') {
+      // No dart: the health comes back, and the amount floats up from the player
+      const when = at;
+      pending.push({ at: when, fn: () => showDrink(e.healed, when) });
+      at += LUNGE_MS;
+      continue;
+    }
     if (!e.damage) continue;
     const byPlayer = e.by === 'player';
     const target = byPlayer ? creatureId : 'player';
@@ -1624,6 +1989,16 @@ function showBlows(creatureId, events, then) {
   blowsEnd = at;
   if (then) pending.push({ at, fn: then });
   pending.sort((a, b) => a.at - b.at);
+}
+
+// A potion drunk in a fight takes effect: the health shown goes up, and the amount floats up from the player
+function showDrink(healed, at) {
+  player.health = Math.min(maxHealth(), player.health + healed);
+  savePlayer();
+  if (charPos) {
+    effects.push({ kind: 'number', text: '+' + healed, x: charPos.x, y: charPos.y, up: actorTop('player'),
+      good: true, start: at, end: at + NUMBER_MS });
+  }
 }
 
 // A blow lands on the player or a creature: it flashes, the amount floats up from it, and it loses the health
@@ -1684,11 +2059,13 @@ function handleTap(px, py) {
     const onPanel = px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
     const on = (q) => px >= q.x - 3 && px <= q.x + q.w + 3 && py >= q.y - 3 && py <= q.y + q.h + 3;
     if (meeting.fight) {
-      // During a fight: its three buttons, or a tap off the panel, which is
+      // During a fight: its buttons, or a tap off the panel, which is
       // backing off. A tap on the foe itself does nothing.
       const b = fightButtons(r);
-      if (onPanel) { for (const choice of Combat.CHOICES) if (on(b[choice])) { fightChoice(choice, false); break; } }
-      else {
+      if (onPanel) {
+        if (b.drink && on(b.drink)) drinkInFight();
+        else for (const choice of Combat.CHOICES) if (on(b[choice])) { fightChoice(choice, false); break; }
+      } else {
         const foe = creatureAt(px, py);
         if (!(foe && foe.c.id === meeting.id)) fightChoice('back', false);
       }
@@ -1987,7 +2364,7 @@ function mapGrip() {
 }
 
 function openMap() {
-  if (map.open || building || meeting || !charPos) return;
+  if (map.open || packUi.open || building || meeting || !charPos) return;
   map.open = true;
   map.follow = true;
   mapPointers.clear();
@@ -2046,6 +2423,216 @@ mapCanvas.addEventListener('wheel', e => {
 document.getElementById('map-center').addEventListener('click', () => { map.follow = true; });
 document.getElementById('map-close').addEventListener('click', closeMap);
 window.addEventListener('keydown', e => { if (e.code === 'Escape') closeMap(); });
+
+// ============================================================
+// THE PACK
+// A screen that lists what the player carries, with the character as it
+// looks now. Like the map it covers the game, which goes on under it, and it
+// closes by itself when a creature comes up to the player.
+// ============================================================
+const packUi = {
+  el: document.getElementById('pack'),
+  preview: document.getElementById('pack-preview'),
+  gold: document.getElementById('pack-gold'),
+  load: document.getElementById('pack-load'),
+  using: document.getElementById('pack-using'),
+  list: document.getElementById('pack-list'),
+  open: false,
+  turn: 0,                 // index into BUILDER_TURNS: which way the character in the preview faces
+  picked: null,            // id of the item the player has tapped, whose buttons are showing
+  sure: null,              // id of the item whose Drop button has been tapped once, while it waits for the second tap
+  sureTimer: 0,
+};
+
+function openPack() {
+  if (packUi.open || map.open || building || meeting || !charPos) return;
+  packUi.open = true;
+  packUi.turn = 0;
+  packUi.picked = null;
+  packUi.sure = null;
+  packUi.el.hidden = false;
+  // No touch that opened the pack carries on as the joystick under it
+  touchOrigin = null;
+  touchVec = { x: 0, y: 0 };
+  tapStart = null;
+  showPack();
+}
+
+function closePack() {
+  if (!packUi.open) return;
+  packUi.open = false;
+  packUi.el.hidden = true;
+  packUi.list.textContent = '';
+  clearTimeout(packUi.sureTimer);
+}
+
+// The character as it looks now, standing, in the preview
+function drawPackPreview() {
+  const g = packUi.preview.getContext('2d');
+  g.clearRect(0, 0, CHAR_W, CHAR_H);
+  if (images.character) {
+    g.drawImage(images.character, CHAR_W, BUILDER_TURNS[packUi.turn] * CHAR_H, CHAR_W, CHAR_H, 0, 0, CHAR_W, CHAR_H);
+  }
+}
+
+// What an item is and does, in a line: "Weight 3, worth 60 gold, strike +3"
+function itemLine(item) {
+  const does = item.kind === 'weapon' ? ', strike +' + item.power
+    : item.kind === 'potion' ? ', gives back ' + item.power + ' health' : '';
+  return 'Weight ' + item.weight + ', worth ' + item.value + ' gold' + does;
+}
+
+// The picture of an item for the list. Clothing is shown as its own sprite,
+// seen from the front: for a hat the part of the frame a head is in, for
+// anything else the part below the top of the head.
+const GARMENT_CROP = { x: 0, y: 8, w: 24, h: 24 };
+function itemPicture(item) {
+  const canvas = document.createElement('canvas');
+  let path = 'item/' + item.id + '.png', crop = { x: 0, y: 0, w: ICON_PX, h: ICON_PX }, scale = 3;
+  if (item.wear) {
+    path = charGen ? charGen.sheets(character, { [item.wear.slot]: item.wear.sprite }).map(s => s.path).filter(f => f.endsWith('/' + item.wear.sprite + '.png'))[0] : null;
+    const part = item.wear.slot === 'hat' ? HEAD_CROP : GARMENT_CROP;
+    crop = { x: CHAR_W + part.x, y: FRONT_ROW * CHAR_H + part.y, w: part.w, h: part.h };
+    scale = 2;
+  }
+  canvas.width = crop.w;
+  canvas.height = crop.h;
+  canvas.style.width = crop.w * scale + 'px';
+  canvas.style.height = crop.h * scale + 'px';
+  if (path) {
+    partImage(path).then(img => {
+      if (img) canvas.getContext('2d').drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+    });
+  }
+  return canvas;
+}
+
+// Something in the pack was used, put on, taken off or dropped: keep it,
+// show the character as it now looks, and list the pack again
+function packChanged(looks) {
+  savePack();
+  if (looks) dress();
+  showPack();
+}
+
+// The lines beside the character: gold, load, what is in hand, and health.
+// Health comes back as the player walks, so this is done every frame while
+// the pack is open; a line is only touched when what it says has changed.
+function showPackTop() {
+  const max = maxHealth(), weapon = Items.get(pack.wield);
+  const lines = [
+    [packUi.gold, 'Gold: ' + pack.gold],
+    [packUi.load, 'Carrying ' + Items.load(pack) + ' of ' + Items.CARRY],
+    [packUi.using, (weapon ? 'In hand: ' + weapon.name + ' (strike +' + weapon.power + ')' : 'In hand: nothing') +
+      '. Health ' + Math.floor(player.health) + '/' + max + (player.out ? ', knocked out.' : '.')],
+  ];
+  for (const [el, text] of lines) if (el.textContent !== text) el.textContent = text;
+}
+
+// List what the pack holds. A tap on a thing shows its buttons: the one that
+// suits its kind, and Drop, which has to be tapped twice.
+function showPack() {
+  showPackTop();
+  drawPackPreview();
+  const scrolled = packUi.list.scrollTop;   // the list is made again; keep it where the player had scrolled it to
+  packUi.list.textContent = '';
+  const entries = Items.contents(pack);
+  if (!entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = 'Your pack is empty. Beaten creatures leave things behind, caves and villages hold something for whoever first walks in, ' +
+      'and now and then something lies on the ground.';
+    packUi.list.appendChild(empty);
+    return;
+  }
+  const hint = document.createElement('div');
+  hint.className = 'hint';
+  hint.textContent = 'Tap a thing to use it or drop it.';
+  packUi.list.appendChild(hint);
+  for (const { item, count, using } of entries) {
+    const picked = packUi.picked === item.id;
+    const row = document.createElement('div');
+    row.className = 'row' + (using ? ' on' : '') + (picked ? ' picked' : '');
+    row.addEventListener('click', () => {
+      clearTimeout(packUi.sureTimer);
+      packUi.sure = null;
+      packUi.picked = picked ? null : item.id;
+      showPack();
+    });
+    const pic = document.createElement('div');
+    pic.className = 'pic';
+    pic.appendChild(itemPicture(item));
+    const what = document.createElement('div');
+    what.className = 'what';
+    const name = document.createElement('b');
+    name.textContent = item.name;
+    what.appendChild(name);
+    if (count > 1) what.appendChild(document.createTextNode(' x' + count));
+    if (using) {
+      const mark = document.createElement('i');
+      mark.textContent = item.kind === 'weapon' ? ' in hand' : ' worn';
+      what.appendChild(mark);
+    }
+    const line = document.createElement('small');
+    line.textContent = itemLine(item);
+    what.appendChild(line);
+    row.appendChild(pic);
+    row.appendChild(what);
+    packUi.list.appendChild(row);
+    if (!picked) continue;
+
+    const acts = document.createElement('div');
+    acts.className = 'acts';
+    const act = document.createElement('button');
+    act.type = 'button';
+    if (item.kind === 'weapon') {
+      act.textContent = using ? 'Put away' : 'Wield';
+      act.addEventListener('click', e => { e.stopPropagation(); Items.wield(pack, using ? null : item.id); packChanged(true); });
+    } else if (item.kind === 'potion') {
+      act.textContent = hurt() ? 'Drink' : 'Not hurt';
+      act.disabled = !hurt();
+      act.addEventListener('click', e => { e.stopPropagation(); drinkPotion(item.id); packChanged(false); });
+    } else {
+      act.textContent = using ? 'Take off' : 'Wear';
+      act.addEventListener('click', e => {
+        e.stopPropagation();
+        if (using) Items.takeOff(pack, item.id); else Items.wear(pack, item.id);
+        packChanged(true);
+      });
+    }
+    const drop = document.createElement('button');
+    drop.type = 'button';
+    const sure = packUi.sure === item.id;
+    drop.textContent = sure ? 'Sure? Tap again' : count > 1 ? 'Drop one' : 'Drop';
+    if (sure) drop.className = 'sure';
+    drop.addEventListener('click', e => {
+      e.stopPropagation();
+      clearTimeout(packUi.sureTimer);
+      if (packUi.sure !== item.id) {
+        // First tap: ask, and forget the question again if no second tap comes
+        packUi.sure = item.id;
+        packUi.sureTimer = setTimeout(() => { packUi.sure = null; if (packUi.open) showPack(); }, DROP_SURE_MS);
+        showPack();
+        return;
+      }
+      packUi.sure = null;
+      Items.remove(pack, item.id, 1);   // a dropped thing is gone; nothing is left lying in the world
+      if (!Items.count(pack, item.id)) packUi.picked = null;
+      packChanged(using);
+    });
+    acts.appendChild(act);
+    acts.appendChild(drop);
+    row.appendChild(acts);
+  }
+  packUi.list.scrollTop = scrolled;
+}
+
+packUi.preview.addEventListener('click', () => {
+  packUi.turn = (packUi.turn + 1) % BUILDER_TURNS.length;
+  drawPackPreview();
+});
+document.getElementById('pack-close').addEventListener('click', closePack);
+window.addEventListener('keydown', e => { if (e.code === 'Escape') closePack(); });
 
 // ============================================================
 // UPDATE
@@ -2132,6 +2719,7 @@ function update(dt) {
 
   noteSeen();
   updateSites(performance.now());
+  updateFinds(performance.now());
   updateCreatures(performance.now(), dt);
 }
 
@@ -2173,9 +2761,17 @@ function compassRect(vw, vh) {
   return { x: Math.round((vw - w) / 2), y: vh - COMPASS_H - COMPASS_MARGIN, w, h: COMPASS_H };
 }
 
-// The button of the compass panel that screen point (px, py) is on: 'screen'
-// (fullscreen) at the panel's right end, 'map' to the left of that, or null
+// Where the player's box sits: the top right corner of the screen
+function hudRect(vw) {
+  return { x: vw - HUD_W - HUD_MARGIN, y: HUD_MARGIN, w: HUD_W, h: HUD_H };
+}
+
+// The button that screen point (px, py) is on: 'pack' (the player's box at
+// the top right), or on the compass panel 'screen' (fullscreen) at its right
+// end and 'map' to the left of that, or null
 function panelButtonAt(px, py) {
+  const hud = hudRect(canvas.width);
+  if (px >= hud.x && px <= hud.x + hud.w && py >= hud.y && py <= hud.y + hud.h) return 'pack';
   const r = compassRect(canvas.width, canvas.height);
   if (py < r.y || py > r.y + r.h || px > r.x + r.w) return null;
   const strip = Math.floor((r.x + r.w - px) / SCREEN_BTN_TAP);
@@ -2185,6 +2781,7 @@ function panelButtonAt(px, py) {
 function pressPanelButton(button) {
   if (button === 'screen') toggleScreenMode();
   else if (button === 'map') openMap();
+  else if (button === 'pack') openPack();
 }
 
 // The outline of a compass panel button: strip 0 is the one at the panel's
@@ -2317,14 +2914,22 @@ function drawCompass(vw, vh) {
 function drawBanner(vw) {
   if (!banner) return;
   if (performance.now() > banner.until) { banner = null; return; }
-  ctx.font = 'bold 16px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const w = Math.min(vw - 16, ctx.measureText(banner.text).width + 32);
+  // A banner may have a second, smaller line under the first (banner.sub): what was got, or why not
+  ctx.font = '13px monospace';
+  const subWidth = banner.sub ? ctx.measureText(banner.sub).width : 0;
+  ctx.font = 'bold 16px monospace';
+  const w = Math.min(vw - 16, Math.max(ctx.measureText(banner.text).width, subWidth) + 32);
   ctx.fillStyle = 'rgba(0, 0, 20, 0.8)';
-  ctx.fillRect(Math.round((vw - w) / 2), 96, w, 36);
+  ctx.fillRect(Math.round((vw - w) / 2), BANNER_TOP, w, banner.sub ? 56 : 36);
   ctx.fillStyle = '#fd5';
-  ctx.fillText(banner.text, vw / 2, 114, w - 16);
+  ctx.fillText(banner.text, vw / 2, BANNER_TOP + 18, w - 16);
+  if (banner.sub) {
+    ctx.font = '13px monospace';
+    ctx.fillStyle = '#dde';
+    ctx.fillText(banner.sub, vw / 2, BANNER_TOP + 40, w - 16);
+  }
 }
 
 // Break text into lines no wider than maxWidth, measured in the font now set on ctx
@@ -2353,7 +2958,7 @@ function drawMeetButton(q, label) {
   ctx.fillStyle = '#aaf';
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'center';
-  ctx.fillText(label, q.x + q.w / 2, q.y + q.h / 2 + 4);
+  ctx.fillText(label, q.x + q.w / 2, q.y + q.h / 2 + 4, q.w - 6);
 }
 
 // The meeting panel: who the player is dealing with, its mood and level,
@@ -2471,20 +3076,43 @@ function drawFight(panel) {
       .forEach((line, i) => ctx.fillText(line, x + 10, y + 132 + i * 16, w - 20));
   }
 
-  // The choices, dimmed while the blows of the last round are still being shown
+  // The choices, dimmed while the blows of the last round are still being shown.
+  // Drink is only there for a player who carries a healing potion.
   const buttons = fightButtons(panel);
-  if (f.over || performance.now() < blowsEnd) ctx.globalAlpha = 0.4;
+  const waiting = f.over || performance.now() < blowsEnd;
+  if (waiting) ctx.globalAlpha = 0.4;
   drawMeetButton(buttons.strike, 'Strike');
   drawMeetButton(buttons.guard, 'Guard');
   drawMeetButton(buttons.back, 'Back off');
+  if (buttons.drink) {
+    // Faint at full health too, when there is nothing for a potion to mend
+    if (f.player.health >= f.player.max) ctx.globalAlpha = 0.4;
+    drawMeetButton(buttons.drink, 'Drink (' + potionCount() + ')');
+  }
   ctx.globalAlpha = 1;
 }
 
-// The player's level, health and experience, at the top right of the screen
+// The player's box at the top right of the screen: level, health and
+// experience, and under them the gold and how full the pack is. A tap on it
+// opens the pack; the bag is faint while it cannot be opened.
 function drawHud(vw) {
-  const max = maxHealth(), w = HUD_W, x = vw - w - 4, y = 4;
+  const max = maxHealth(), { x, y, w, h } = hudRect(vw);
   ctx.fillStyle = 'rgba(0, 0, 20, 0.7)';
-  ctx.fillRect(x, y, w, 42);
+  ctx.fillRect(x, y, w, h);
+  const coin = itemImage('gold'), bag = itemImage('bag'), line = y + 42;
+  ctx.font = '12px monospace';
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  if (coin) ctx.drawImage(coin, x + 3, line, ICON_PX, ICON_PX);
+  ctx.fillStyle = GOLD_COLOR;
+  ctx.fillText(String(pack.gold), x + 3 + ICON_PX + 1, line + 13);
+  const load = Items.load(pack);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = load >= Items.CARRY ? WARN_COLOR : '#aaf';
+  ctx.fillText(load + '/' + Items.CARRY, x + w - 6, line + 13);
+  if (meeting) ctx.globalAlpha = 0.4;
+  if (bag) ctx.drawImage(bag, x + w - 6 - ctx.measureText(load + '/' + Items.CARRY).width - ICON_PX - 2, line, ICON_PX, ICON_PX);
+  ctx.globalAlpha = 1;
   ctx.font = '12px monospace';
   ctx.textBaseline = 'alphabetic';
   if (player.out) {
@@ -2514,7 +3142,7 @@ function drawNumbers(vw, vh, now) {
     const x = (e.x - cameraPos.x) * PX_PER_TILE + vw / 2;
     const y = (cameraPos.y - e.y) * PX_PER_TILE + vh / 2 - e.up - 6 - u * NUMBER_RISE;
     ctx.globalAlpha = u < 0.7 ? 1 : (1 - u) / 0.3;
-    outlinedText(e.text, x, y, e.hurt ? HURT_COLOR : e.good ? HEALTH_COLOR : '#fff');
+    outlinedText(e.text, x, y, e.hurt ? HURT_COLOR : e.good ? HEALTH_COLOR : e.gold ? GOLD_COLOR : '#fff');
   }
   ctx.globalAlpha = 1;
 }
@@ -2523,7 +3151,7 @@ function drawNumbers(vw, vh, now) {
 // SPRITES IN A FIGHT
 // None of the art has attack frames, so they are made from what there is.
 // ============================================================
-const attackSheets = new Map();   // walk sheet image -> canvas laid out the same way, holding its attack frames
+const attackSheets = new Map();   // a creature's walk sheet image -> canvas laid out the same way, holding its attack frames
 const scratch = document.createElement('canvas');   // one frame, for tinting
 const scratchCtx = scratch.getContext('2d');
 
@@ -2536,8 +3164,13 @@ const scratchCtx = scratch.getContext('2d');
 // double size has all of this doubled.
 function attackSheet(img, w, h) {
   let sheet = attackSheets.get(img);
-  if (sheet) return sheet;
-  sheet = document.createElement('canvas');
+  if (!sheet) attackSheets.set(img, sheet = buildAttackSheet(img, w, h));
+  return sheet;
+}
+
+// The same, made afresh and not kept. The player's own are kept by dress().
+function buildAttackSheet(img, w, h) {
+  const sheet = document.createElement('canvas');
   sheet.width = w * 3;
   sheet.height = h * 4;
   const g = sheet.getContext('2d');
@@ -2569,7 +3202,6 @@ function attackSheet(img, w, h) {
       g.drawImage(img, w + lo, top + cut, hi - lo + 1, h - cut, sx + lo, top + cut, hi - lo + 1, h - cut);
     }
   }
-  attackSheets.set(img, sheet);
   return sheet;
 }
 
@@ -2724,6 +3356,20 @@ function render() {
     }
   }
 
+  // Things lying on the ground, each in a ring that pulses so that a single coin is not missed
+  for (const find of nearbyFinds) {
+    const img = itemImage(find.items.length ? find.items[0] : find.gold === 1 ? 'coin' : 'gold');
+    const fx = Math.round((find.x - cameraPos.x) * PX_PER_TILE + vw / 2);
+    const fy = Math.round((cameraPos.y - find.y) * PX_PER_TILE + vh / 2);
+    const pulse = (performance.now() % GLINT_MS) / GLINT_MS;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 7 + 9 * pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, 221, 85, ${(0.8 * (1 - pulse)).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    if (img) ctx.drawImage(img, fx - PX_PER_TILE / 2, fy - PX_PER_TILE / 2, PX_PER_TILE, PX_PER_TILE);
+  }
+
   // Draw the character and the creatures, the ones further north first so
   // that whoever stands in front overlaps whoever stands behind
   const nowMs = Date.now();
@@ -2745,7 +3391,7 @@ function render() {
       const screenX = (charPos.x + (dart ? dart.x : 0) - cameraPos.x) * PX_PER_TILE + vw / 2 - (CHAR_W * SCALE) / 2;
       const screenY = (cameraPos.y - charPos.y - (dart ? dart.y : 0)) * PX_PER_TILE + vh / 2 - (CHAR_H * SCALE) / 2;
       if (player.out) ctx.globalAlpha = OUT_ALPHA;
-      drawFrame(dart ? attackSheet(images.character, CHAR_W, CHAR_H) : images.character,
+      drawFrame(dart ? (images.characterAttack || attackSheet(images.character, CHAR_W, CHAR_H)) : images.character,
         (dart ? dart.arm : charFrame) * CHAR_W, charDir * CHAR_H, CHAR_W, CHAR_H, screenX, screenY, false, flashing('player', fxNow));
       ctx.globalAlpha = 1;
     } else {
@@ -2828,10 +3474,11 @@ function loop(timestamp) {
   const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
   lastTime = timestamp;
   // While the builder is open it covers the screen and the game waits.
-  // While the map is open it covers the screen too, but the game goes on under it.
+  // While the map or the pack is open it covers the screen too, but the game goes on under it.
   if (!building) {
     update(dt);
     if (map.open) drawMap(timestamp);
+    else if (packUi.open) showPackTop();
     else render();
   }
   requestAnimationFrame(loop);
@@ -2851,6 +3498,8 @@ async function init() {
     loadCreatureArt(),
     loadCharacterArt(),
   ]);
+
+  images.plain = images.character;   // kept under its own name: images.character is remade by dress()
 
   // A new player makes a character before anything else, and before the browser asks for their location
   await chooseCharacter();

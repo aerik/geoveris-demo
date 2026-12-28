@@ -167,6 +167,7 @@ const BEARD_STYLES = [
 const SAME_STYLE = { 'hair-long-007': 'hair-long-005' };          // a style no longer offered -> the one it is the same as
 const STYLED = { hair: HAIR_STYLES, beard: BEARD_STYLES };        // slot -> its styles
 const STYLE_LAYERS = ['hair', 'clothing'];                        // manifest layers the style sprites are in
+const WORN_LAYERS = ['clothing', 'dress', 'hat'];                 // manifest layers the clothes are in
 const COLOR_OF = { hair: 'hairColor', beard: 'beardColor' };      // slot -> the slot that holds its color
 
 // Recoloring. A sprite with this few shades of hair or fewer is flat, with no
@@ -290,6 +291,11 @@ function create(manifest) {
     }
   }
 
+  // Every sprite that can be worn, by its name, whether or not a new character
+  // may choose it. Clothing found in the world (see items.js) is among these.
+  const wearable = {};
+  for (const layer of WORN_LAYERS) for (const s of layers[layer].sprites) wearable[idOf(s.file)] = pathOf(layer, s.file);
+
   const find = (list, id) => { for (const o of list) if (o.id === id) return o; return null; };
 
   // The skin tones body `bodyId` comes in
@@ -383,15 +389,27 @@ function create(manifest) {
     return clean(c);
   }
 
+  // True if `sprite` names something that can be worn
+  function canWear(sprite) {
+    return typeof sprite === 'string' && Object.prototype.hasOwnProperty.call(wearable, sprite);
+  }
+
   // The sprite sheets `character` is made of, bottom first, each as
   // { path, tint }. path is under client/sprites. tint is null for a sheet
   // drawn as it is, or { id, ramp, keep } for hair and beards: the sheet's
   // colors other than `keep` are to be recolored to `ramp` (see shades()).
-  function sheets(character) {
+  // wearing, if given, is clothing put on over the character's own, as
+  // { slot: sprite }: in each slot it names, that sprite is drawn in place of
+  // what the character chose. It does not change the character.
+  function sheets(character, wearing) {
     const c = clean(character);
     const list = [bodyTones[c.body][c.skin], headPath[c.skin], earPath[c.ears + '/' + c.skin], find(eyes, c.eyes).path]
       .filter(Boolean).map(path => ({ path, tint: null }));
     for (const key of WORN_ORDER) {
+      if (wearing && worn[key] && canWear(wearing[key])) {
+        list.push({ path: wearable[wearing[key]], tint: null });
+        continue;
+      }
       if (!c[key]) continue;
       if (styled[key]) {
         const style = find(styled[key], c[key]), color = find(colors, c[COLOR_OF[key]]);
@@ -402,8 +420,8 @@ function create(manifest) {
   }
 
   // The same, as paths only
-  function files(character) {
-    return sheets(character).map(s => s.path);
+  function files(character, wearing) {
+    return sheets(character, wearing).map(s => s.path);
   }
 
   // Every sheet any character can be made of
@@ -418,7 +436,7 @@ function create(manifest) {
     return Object.keys(set).sort();
   }
 
-  return { slots: SLOTS, options, clean, starter, change, random, sheets, files, allFiles };
+  return { slots: SLOTS, options, clean, starter, change, random, sheets, files, allFiles, canWear };
 }
 
 const CharGen = { create, cleanName, labelOf, shades, SLOTS, WORN_ORDER, NAME_MAX, DEFAULT_NAME, VERSION };
