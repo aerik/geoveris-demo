@@ -70,8 +70,8 @@ canvas {
   cursor: pointer;
 }
 
-/* What the player carries. It covers the game. */
-#pack {
+/* What the player carries, and the screen for trading with a merchant. Each covers the game. */
+#pack, #trade {
   position: fixed;
   inset: 0;
   z-index: 20;
@@ -81,8 +81,8 @@ canvas {
   display: flex;
   justify-content: center;
 }
-#pack[hidden] { display: none; }
-#pack-box {
+#pack[hidden], #trade[hidden] { display: none; }
+#pack-box, #trade-box {
   width: 100%;
   max-width: 460px;
   height: 100%;
@@ -91,21 +91,21 @@ canvas {
   gap: 8px;
   padding: 10px;
 }
-#pack-top { display: flex; gap: 10px; }
-#pack-preview {
+#pack-top, #trade-top { display: flex; gap: 10px; }
+#pack-preview, #trade-portrait {
   flex: none;
   width: 72px;
   height: 96px;
   background: rgba(170, 170, 255, 0.12);
   border: 1px solid #446;
   border-radius: 4px;
-  cursor: pointer;
 }
-#pack-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-#pack h1 { font: bold 16px monospace; color: #fd5; }
-#pack-gold { color: #fd5; }
-#pack-using { color: #aaf; font-size: 12px; }
-#pack button {
+#pack-preview { cursor: pointer; }
+#pack-side, #trade-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+#pack h1, #trade h1 { font: bold 16px monospace; color: #fd5; }
+#pack-gold, #trade-gold { color: #fd5; }
+#pack-using, #trade-note { color: #aaf; font-size: 12px; }
+#pack button, #trade button {
   font: 13px monospace;
   color: #dde;
   background: #22224a;
@@ -114,8 +114,11 @@ canvas {
   padding: 9px 8px;
   cursor: pointer;
 }
-#pack button:disabled { opacity: 0.4; cursor: default; }
-#pack-list {
+#pack button:disabled, #trade button:disabled { opacity: 0.4; cursor: default; }
+#trade-tabs { display: flex; gap: 8px; }
+#trade-tabs button { flex: 1; }
+#trade #trade-tabs button.on { background: #fd5; border-color: #fd5; color: #000; }
+#pack-list, #trade-list {
   flex: 1;
   overflow-y: auto;
   touch-action: pan-y;
@@ -123,9 +126,9 @@ canvas {
   flex-direction: column;
   gap: 6px;
 }
-#pack-list .empty, #pack-list .hint { color: #aaf; padding: 16px 4px; line-height: 1.5; }
-#pack-list .hint { padding: 0 2px; font-size: 11px; }
-#pack-list .row {
+#pack-list .empty, #pack-list .hint, #trade-list .empty, #trade-list .hint { color: #aaf; padding: 16px 4px; line-height: 1.5; }
+#pack-list .hint, #trade-list .hint { padding: 0 2px; font-size: 11px; }
+#pack-list .row, #trade-list .row {
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -137,18 +140,20 @@ canvas {
   border-radius: 4px;
   cursor: pointer;
 }
-#pack-list .row.on { border-color: #fd5; }
-#pack-list .row.picked { background: #3a3560; }
-#pack-list .pic { flex: none; width: 48px; height: 48px; display: flex; justify-content: center; align-items: center; }
-#pack-list .what { flex: 1; min-width: 0; }
-#pack-list .what b { color: #fff; }
-#pack-list .what i { color: #fd5; font-style: normal; }
-#pack-list .what small { display: block; color: #aaf; font-size: 11px; margin-top: 3px; }
-#pack-list .acts { flex: none; width: 100%; display: flex; gap: 8px; padding-bottom: 2px; }
-#pack-list .acts button { flex: 1; }
+#pack-list .row.on, #trade-list .row.on { border-color: #fd5; }
+#pack-list .row.picked, #trade-list .row.picked { background: #3a3560; }
+#pack-list .pic, #trade-list .pic { flex: none; width: 48px; height: 48px; display: flex; justify-content: center; align-items: center; }
+#pack-list .what, #trade-list .what { flex: 1; min-width: 0; }
+#pack-list .what b, #trade-list .what b { color: #fff; }
+#pack-list .what i, #trade-list .what i { color: #fd5; font-style: normal; }
+#pack-list .what small, #trade-list .what small { display: block; color: #aaf; font-size: 11px; margin-top: 3px; }
+#trade-list .cost { flex: none; color: #fd5; }
+#trade-list .row.no .cost { color: #889; }
+#pack-list .acts, #trade-list .acts { flex: none; width: 100%; display: flex; gap: 8px; padding-bottom: 2px; }
+#pack-list .acts button, #trade-list .acts button { flex: 1; }
 #pack-list .acts button.sure { background: #6a2222; border-color: #a55; color: #fff; }
-#pack-foot { display: flex; }
-#pack #pack-close { flex: 1; padding: 12px; }
+#pack-foot, #trade-foot { display: flex; }
+#pack #pack-close, #trade #trade-close { flex: 1; padding: 12px; }
 
 /* The screen where the player makes their character. It covers the game. */
 #builder {
@@ -250,6 +255,22 @@ canvas {
     </div>
     <div id="pack-list"></div>
     <div id="pack-foot"><button id="pack-close" type="button">Close</button></div>
+  </div>
+</div>
+<div id="trade" hidden>
+  <div id="trade-box">
+    <div id="trade-top">
+      <canvas id="trade-portrait" width="24" height="32"></canvas>
+      <div id="trade-side">
+        <h1 id="trade-title">Merchant</h1>
+        <div id="trade-gold"></div>
+        <div id="trade-load"></div>
+        <div id="trade-note"></div>
+      </div>
+    </div>
+    <div id="trade-tabs"><button id="trade-buy" type="button">Buy</button><button id="trade-sell" type="button">Sell</button></div>
+    <div id="trade-list"></div>
+    <div id="trade-foot"><button id="trade-close" type="button">Done</button></div>
   </div>
 </div>
 <div id="builder" hidden>
@@ -396,6 +417,7 @@ const GLINT_MS = 1400;          // how long one pulse of the ring around somethi
 const GOLD_COLOR = '#fd5';
 const DROP_SURE_MS = 2500;      // how long a Drop button waits for its second tap
 const ICON_PX = 16;             // size of an item picture
+const MERCHANT_MARK = 32;       // screen pixels; size of the coins drawn over a merchant's head, so it can be told from its neighbors
 const WARN_COLOR = '#f96';      // text that warns: a heavy blow coming, a creature far beyond the player
 const HEALTH_COLOR = '#5c5', HURT_COLOR = '#e55', XP_COLOR = '#fd5', BAR_BACK = 'rgba(170, 170, 255, 0.2)';
 
@@ -1475,10 +1497,12 @@ function savePack() {
   } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
 }
 
-// Something was picked up. The game goes on under the pack screen, so it may be open and showing the pack as it was.
+// Something was picked up. The game goes on under the pack screen and the
+// trade screen, so one of them may be open and showing the pack as it was.
 function packGained() {
   savePack();
   if (packUi.open) showPack();
+  if (tradeUi.open) showTrade();
 }
 
 // The things picked up off the ground today. Each day's finds are new, so
@@ -1733,7 +1757,7 @@ function meetRect(vw, vh) {
 }
 
 // The buttons of the meeting panel, down its right side: Leave, and under it
-// the one other thing that can be done with this creature (talk, heal or fight)
+// the one other thing that can be done with this creature (trade, talk, heal or fight)
 function meetButtons(r) {
   const x = r.x + r.w - MEET_BTN_W - 8;
   return {
@@ -1824,6 +1848,7 @@ function capitalize(text) {
 //   isNew              true if it is the first of its kind the player has met
 //   canTalk, canFight  what the panel offers; never both
 //   canHeal            true for a healer willing to help; its Talk button reads Heal while the player is hurt
+//   canTrade           true for a merchant; the panel offers Trade in place of Talk
 //   knows, told        what it can tell, once asked, and how much of that it has said
 //   challenge          true once it has come up to the player to fight, so that leaving costs a hit
 //   fight              the state of the fight (see combat.js), or null
@@ -1831,7 +1856,7 @@ function capitalize(text) {
 //   round              lines saying what happened in the last round of the fight
 function meet(view, challenge) {
   const c = view.c;
-  const name = CreatureGen.nameOf(c.art);
+  const name = CreatureGen.nameFor(c);
   const isNew = !met.has(name);
   if (isNew) {
     met.add(name);
@@ -1840,7 +1865,7 @@ function meet(view, challenge) {
   const t = Date.now() / 1000;
   meeting = { id: c.id, name, title: capitalize(name), mood: view.mood, level: c.level,
     text: CreatureGen.lineFor(c, t), isNew, canTalk: CreatureGen.canTalk(c, t), canFight: CreatureGen.canFight(c, t),
-    canHeal: CreatureGen.canHeal(c, t),
+    canHeal: CreatureGen.canHeal(c, t), canTrade: CreatureGen.canTrade(c),
     knows: null, told: 0, challenge, fight: null, closedIn: false, foeHealth: 0, round: [] };
   // A creature that comes up while the player is reading the map or looking through their pack is not to be missed
   closeMap();
@@ -2074,6 +2099,7 @@ function handleTap(px, py) {
     if (onPanel) {
       const b = meetButtons(r);
       if (on(b.leave)) leaveMeeting();
+      else if (meeting.canTrade && on(b.act)) openTrade();
       else if (meeting.canHeal && hurt() && on(b.act)) receiveHealing();
       else if (meeting.canTalk && on(b.act)) talk();
       else if (meeting.canFight && !player.out && on(b.act)) startFight();
@@ -2084,7 +2110,7 @@ function handleTap(px, py) {
   if (meeting && view && view.c.id === meeting.id) return;   // already dealing with it
   leaveMeeting();
   if (!view) return;
-  const title = capitalize(CreatureGen.nameOf(view.c.art));
+  const title = capitalize(CreatureGen.nameFor(view.c));
   const now = performance.now();
   if (view.out) {
     banner = { text: title + ': out of reach offline', until: now + HINT_MS };
@@ -2475,11 +2501,15 @@ function drawPackPreview() {
   }
 }
 
+// What an item does, to go on the end of a line about it: ", strike +3"
+function itemDoes(item) {
+  return item.kind === 'weapon' ? ', strike +' + item.power
+    : item.kind === 'potion' ? ', gives back ' + item.power + ' health' : '';
+}
+
 // What an item is and does, in a line: "Weight 3, worth 60 gold, strike +3"
 function itemLine(item) {
-  const does = item.kind === 'weapon' ? ', strike +' + item.power
-    : item.kind === 'potion' ? ', gives back ' + item.power + ' health' : '';
-  return 'Weight ' + item.weight + ', worth ' + item.value + ' gold' + does;
+  return 'Weight ' + item.weight + ', worth ' + item.value + ' gold' + itemDoes(item);
 }
 
 // The picture of an item for the list. Clothing is shown as its own sprite,
@@ -2633,6 +2663,219 @@ packUi.preview.addEventListener('click', () => {
 });
 document.getElementById('pack-close').addEventListener('click', closePack);
 window.addEventListener('keydown', e => { if (e.code === 'Escape') closePack(); });
+
+// ============================================================
+// TRADING
+// items.js says what a merchant has for sale on a day, what it asks and what
+// it pays; this shows it. The screen belongs to a meeting with a merchant.
+// Like the pack it covers the game, which goes on under it, and it closes
+// with the meeting, as when the player walks away.
+// ============================================================
+const tradeUi = {
+  el: document.getElementById('trade'),
+  portrait: document.getElementById('trade-portrait'),
+  title: document.getElementById('trade-title'),
+  gold: document.getElementById('trade-gold'),
+  load: document.getElementById('trade-load'),
+  note: document.getElementById('trade-note'),
+  list: document.getElementById('trade-list'),
+  tabs: { buy: document.getElementById('trade-buy'), sell: document.getElementById('trade-sell') },
+  open: false,
+  merchant: null,          // the creature being traded with
+  tab: 'buy',              // 'buy' or 'sell': which list is showing
+  picked: null,            // id of the item the player has tapped, whose button is showing
+  said: '',                // what the last deal was
+};
+
+// What the merchant being traded with has for sale today, as item ids
+function tradeStock() {
+  const c = tradeUi.merchant, at = c.site.id.split(',');
+  return Items.stock(parseInt(at[0], 10), parseInt(at[1], 10), c.level, Items.dayOf(Date.now() / 1000));
+}
+
+// Open the trade screen on the merchant being met
+function openTrade() {
+  const view = meeting && creatureViews.find(v => v.c.id === meeting.id);
+  if (tradeUi.open || !view || !meeting.canTrade || !view.c.site) return;
+  tradeUi.open = true;
+  tradeUi.merchant = view.c;
+  tradeUi.tab = 'buy';
+  tradeUi.picked = null;
+  tradeUi.said = '';
+  tradeUi.title.textContent = 'Merchant of ' + view.c.site.name;
+  tradeUi.el.hidden = false;
+  // No touch that opened the screen carries on as the joystick under it
+  touchOrigin = null;
+  touchVec = { x: 0, y: 0 };
+  tapStart = null;
+  showTrade();
+}
+
+function closeTrade() {
+  if (!tradeUi.open) return;
+  tradeUi.open = false;
+  tradeUi.merchant = null;
+  tradeUi.el.hidden = true;
+  tradeUi.list.textContent = '';
+}
+
+// The merchant, standing and facing the player
+function drawTradePortrait() {
+  const entry = artFor(tradeUi.merchant), img = entry && creatureImage(entry);
+  if (!img) return;
+  const f = creatureArt.formats[entry.format], bob = entry.format === 'bob';
+  tradeUi.portrait.width = f.frameWidth;
+  tradeUi.portrait.height = f.frameHeight;
+  tradeUi.portrait.getContext('2d').drawImage(img, bob ? 0 : f.frameWidth, bob ? 0 : FRONT_ROW * f.frameHeight,
+    f.frameWidth, f.frameHeight, 0, 0, f.frameWidth, f.frameHeight);
+}
+
+// The lines beside the merchant: the player's gold and load, and under them
+// what was last said. Done every frame while the screen is open, because the
+// game goes on under it: the meeting may have ended, and anything the game
+// has to say in its banner (a find that now fits in the pack, say) is said
+// here, where the player can see it. A line is only touched when what it
+// says has changed.
+function showTradeTop() {
+  const now = performance.now();
+  if (!meeting || meeting.id !== tradeUi.merchant.id) {
+    closeTrade();
+    if (!meeting) banner = { text: 'You have walked away from the merchant', until: now + HINT_MS };
+    return;
+  }
+  const news = banner && now < banner.until ? banner.text + (banner.sub ? ': ' + banner.sub : '') : '';
+  const lines = [
+    [tradeUi.gold, 'Gold: ' + pack.gold],
+    [tradeUi.load, 'Carrying ' + Items.load(pack) + ' of ' + Items.CARRY],
+    [tradeUi.note, news || tradeUi.said],
+  ];
+  for (const [el, text] of lines) if (el.textContent !== text) el.textContent = text;
+}
+
+// One row of a trade list: the picture of an item, its name and what it
+// does, and the gold asked or paid for it. `extra` goes after the name, `mark`
+// after that in the color of gold. Returns the row.
+function tradeRow(item, extra, mark, gold, classes) {
+  const row = document.createElement('div');
+  row.className = 'row' + classes;
+  const pic = document.createElement('div');
+  pic.className = 'pic';
+  pic.appendChild(itemPicture(item));
+  const what = document.createElement('div');
+  what.className = 'what';
+  const name = document.createElement('b');
+  name.textContent = item.name;
+  what.appendChild(name);
+  if (extra) what.appendChild(document.createTextNode(extra));
+  if (mark) {
+    const i = document.createElement('i');
+    i.textContent = mark;
+    what.appendChild(i);
+  }
+  const line = document.createElement('small');
+  line.textContent = 'Weight ' + item.weight + itemDoes(item);
+  what.appendChild(line);
+  const cost = document.createElement('div');
+  cost.className = 'cost';
+  cost.textContent = gold + ' gold';
+  row.appendChild(pic);
+  row.appendChild(what);
+  row.appendChild(cost);
+  row.addEventListener('click', () => {
+    tradeUi.picked = tradeUi.picked === item.id ? null : item.id;
+    showTrade();
+  });
+  return row;
+}
+
+// The one button under a row that has been tapped
+function tradeButton(row, label, enabled, deal) {
+  const acts = document.createElement('div');
+  acts.className = 'acts';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.disabled = !enabled;
+  button.addEventListener('click', e => { e.stopPropagation(); deal(); });
+  acts.appendChild(button);
+  row.appendChild(acts);
+}
+
+// A deal was done: keep the pack, show the character as it now looks if what
+// was sold was in use, and list things again
+function traded(said, looks) {
+  tradeUi.said = said;
+  savePack();
+  if (looks) dress();
+  showTrade();
+}
+
+// List what the merchant sells, or what the player could sell it. A tap on a
+// thing shows the button that buys or sells one of it.
+function showTrade() {
+  showTradeTop();
+  if (!tradeUi.open) return;   // the meeting had ended
+  drawTradePortrait();
+  for (const tab in tradeUi.tabs) tradeUi.tabs[tab].className = tab === tradeUi.tab ? 'on' : '';
+  const scrolled = tradeUi.list.scrollTop;   // the list is made again; keep it where the player had scrolled it to
+  tradeUi.list.textContent = '';
+  const hint = document.createElement('div');
+  hint.className = 'hint';
+  tradeUi.list.appendChild(hint);
+
+  if (tradeUi.tab === 'buy') {
+    hint.textContent = 'What the merchant has today. Tap a thing to buy it.';
+    const stock = tradeStock();
+    for (const id of stock) {
+      const item = Items.get(id), have = Items.count(pack, id), price = Items.price(id);
+      const why = Items.cannotBuy(pack, id), picked = tradeUi.picked === id;
+      const row = tradeRow(item, have ? ' (you have ' + have + ')' : '', '', price, (picked ? ' picked' : '') + (why ? ' no' : ''));
+      tradeUi.list.appendChild(row);
+      if (!picked) continue;
+      const label = why === 'gold' ? 'You need ' + price + ' gold' : why === 'room' ? 'Too heavy for your pack' : 'Buy for ' + price + ' gold';
+      tradeButton(row, label, !why, () => {
+        // The shelf is read again: a new day may have begun while the screen was open
+        if (Items.buy(pack, id, tradeStock())) traded('Bought ' + aThing(id).toLowerCase() + ' for ' + price + ' gold.', false);
+        else showTrade();
+      });
+    }
+  } else {
+    const entries = Items.contents(pack);
+    if (!entries.length) {
+      hint.className = 'empty';
+      hint.textContent = 'You have nothing to sell.';
+    } else {
+      hint.textContent = 'The merchant pays half of what a thing is worth. Tap a thing to sell it.';
+    }
+    for (const { item, count, using } of entries) {
+      const pays = Items.offer(item.id), picked = tradeUi.picked === item.id;
+      const row = tradeRow(item, count > 1 ? ' x' + count : '', using ? (item.kind === 'weapon' ? ' in hand' : ' worn') : '', pays,
+        (picked ? ' picked' : '') + (using ? ' on' : ''));
+      tradeUi.list.appendChild(row);
+      if (!picked) continue;
+      tradeButton(row, (count > 1 ? 'Sell one for ' : 'Sell for ') + pays + ' gold', true, () => {
+        const last = count === 1;
+        const paid = Items.sell(pack, item.id);
+        if (!paid) { showTrade(); return; }
+        if (last) tradeUi.picked = null;
+        traded('Sold ' + aThing(item.id).toLowerCase() + ' for ' + paid + ' gold.', using && last);
+      });
+    }
+  }
+  tradeUi.list.scrollTop = scrolled;
+}
+
+for (const tab in tradeUi.tabs) {
+  tradeUi.tabs[tab].addEventListener('click', () => {
+    if (tradeUi.tab === tab) return;
+    tradeUi.tab = tab;
+    tradeUi.picked = null;
+    tradeUi.list.scrollTop = 0;
+    showTrade();
+  });
+}
+document.getElementById('trade-close').addEventListener('click', closeTrade);
+window.addEventListener('keydown', e => { if (e.code === 'Escape') closeTrade(); });
 
 // ============================================================
 // UPDATE
@@ -2996,7 +3239,8 @@ function drawMeeting(vw, vh) {
   const buttons = meetButtons(panel);
   const fightOffered = meeting.canFight && !player.out;
   drawMeetButton(buttons.leave, 'Leave');
-  if (meeting.canHeal && hurt()) drawMeetButton(buttons.act, 'Heal');
+  if (meeting.canTrade) drawMeetButton(buttons.act, 'Trade');
+  else if (meeting.canHeal && hurt()) drawMeetButton(buttons.act, 'Heal');
   else if (meeting.canTalk) drawMeetButton(buttons.act, 'Talk');
   else if (fightOffered) drawMeetButton(buttons.act, 'Fight');
 
@@ -3412,6 +3656,12 @@ function render() {
       drawCreature(view.c, view.pos, a.entry, a.img,
         foot.x + (dart ? dart.x * PX_PER_TILE : 0), foot.y - (dart ? dart.y * PX_PER_TILE : 0), nowMs,
         dart, flashing(view.c.id, fxNow));
+      // Coins over the head of a merchant, so it can be told from its neighbors
+      const coins = CreatureGen.canTrade(view.c) ? itemImage('gold') : null;
+      if (coins) {
+        const top = foot.y - creatureArt.formats[a.entry.format].frameHeight * SCALE;
+        ctx.drawImage(coins, Math.round(foot.x - MERCHANT_MARK / 2), Math.round(top - MERCHANT_MARK + 2), MERCHANT_MARK, MERCHANT_MARK);
+      }
       ctx.globalAlpha = 1;
     }
   }
@@ -3474,11 +3724,12 @@ function loop(timestamp) {
   const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
   lastTime = timestamp;
   // While the builder is open it covers the screen and the game waits.
-  // While the map or the pack is open it covers the screen too, but the game goes on under it.
+  // While the map, the pack or the trade screen is open it covers the screen too, but the game goes on under it.
   if (!building) {
     update(dt);
     if (map.open) drawMap(timestamp);
     else if (packUi.open) showPackTop();
+    else if (tradeUi.open) showTradeTop();
     else render();
   }
   requestAnimationFrame(loop);

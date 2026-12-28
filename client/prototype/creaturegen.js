@@ -55,7 +55,7 @@ const PLATINO_ODDS = 1000;
 // Hash channels (worldgen.js uses numbers below 80 and 999)
 const S_ROLL = 80, S_PICK = 81, S_X = 82, S_Y = 83, S_SEED = 84, S_VARIANT = 85, S_RARE = 86,
       S_WANDER = 90, S_RES_COUNT = 95, S_RES_PICK = 96, S_RES_X = 97, S_RES_Y = 98, S_RES_SEED = 99,
-      S_MOOD = 100, S_LINE = 101, S_TALK = 102, S_CHAT = 103;
+      S_MOOD = 100, S_LINE = 101, S_TALK = 102, S_CHAT = 103, S_MERCHANT = 104;
 
 // Level: what is at stake in meeting a creature, whatever its attitude. A
 // trader with rare goods is as high as a monster with rare loot. For now it
@@ -198,6 +198,16 @@ const RESIDENTS = {
     'orc-001', G('ghost_maiden'), G('cultist')] },
 };
 
+// Every village has one merchant besides its residents. It stands beside the
+// signpost at the middle of the village and does not wander, so a player
+// always knows where to look, and it is one of these people. What it sells
+// and pays is in items.js.
+const MERCHANT_ART = [G('townfolk-adult-m'), G('townfolk-adult-f'), G('townfolk-elder-m'), G('townfolk-elder-f')];
+// From the signpost: one tile east and one south. No tent ever covers that
+// tile (see makeSite in worldgen.js), and a person standing there hides
+// neither the signpost nor the village's name above it.
+const MERCHANT_SPOT = { dx: 1, dy: -1 };
+
 // ============================================================
 // TEMPERAMENT AND MOOD
 // A temperament is what a kind of creature is usually like. It sets the odds
@@ -272,6 +282,9 @@ const CHAT = ['Mind how you go.', 'Not many come this way.', 'The roads are long
 
 function nameOf(art) { return NAMES[art] || art; }
 
+// What a creature is called. A merchant is called by its trade, whoever it is.
+function nameFor(c) { return c.role === 'merchant' ? 'merchant' : nameOf(c.art); }
+
 function isPerson(art) { return art.indexOf('group:') === 0; }
 
 // Only people talk, and only when they feel friendly that day
@@ -281,6 +294,9 @@ function canTalk(c, t) { return isPerson(c.art) && moodAt(c, t) === 'friendly'; 
 const HEALERS = [G('cleric-m'), G('cleric-f')];
 function canHeal(c, t) { return HEALERS.indexOf(c.art) >= 0 && canTalk(c, t); }
 
+// A merchant trades, on any day
+function canTrade(c) { return c.role === 'merchant'; }
+
 // Anything can be fought, except a creature of a friendly kind (townsfolk,
 // travelers, sheep) that is not showing any hostility that day
 function canFight(c, t) {
@@ -288,8 +304,10 @@ function canFight(c, t) {
   return c.kind !== 'friendly' || mood === 'wary' || mood === 'aggressive';
 }
 
-// The mood of a creature on the day that holds time t (seconds)
+// The mood of a creature on the day that holds time t (seconds). A merchant
+// is at its trade every day, so it is always friendly.
 function moodAt(c, t) {
+  if (c.role === 'merchant') return 'friendly';
   const day = Math.floor(t / DAY_SECS);
   if (c._moodDay !== day) {
     const odds = MOOD_ODDS[TEMPERAMENT[c.art] || KIND_TEMPERAMENT[c.kind]];
@@ -308,7 +326,7 @@ function moodAt(c, t) {
 function lineFor(c, t) {
   const list = LINES[moodAt(c, t)];
   const day = Math.floor(t / DAY_SECS);
-  return list[Math.floor(hash(c.seed, day, S_LINE) * list.length)].replace('{n}', nameOf(c.art));
+  return list[Math.floor(hash(c.seed, day, S_LINE) * list.length)].replace('{n}', nameFor(c));
 }
 
 // Every art id the tables can produce, so the page can check them against creatures.json
@@ -351,6 +369,7 @@ function makeCreature(id, art, kind, x, y, seed, variant, site, pop) {
     phase: (seed % 1000) / 1000 * move.period,   // so creatures do not all set off at once
     aquatic: AQUATIC.indexOf(art) >= 0,
     site: site || null,                 // the site it lives at, if any
+    role: null,                         // 'merchant' for a village's merchant; otherwise null
     _k: null, _from: null, _to: null,   // cache of the current walk
     _moodDay: null, _mood: null,        // cache of the day's mood
   };
@@ -435,7 +454,19 @@ function create(world) {
     return true;
   }
 
-  // The people or creatures living at a site
+  // The merchant of the village in site grid square (sx, sy)
+  function merchantOf(site, sx, sy) {
+    const art = MERCHANT_ART[Math.floor(hash(sx, sy, S_MERCHANT) * MERCHANT_ART.length)];
+    const seed = Math.floor(hash(sx + 1, sy, S_MERCHANT) * 0x7fffffff);
+    const center = ground(site.x, site.y);
+    const c = makeCreature('s:' + site.id + ':m', art, 'friendly', site.x + MERCHANT_SPOT.dx, site.y + MERCHANT_SPOT.dy,
+      seed, seed % 256, site, center ? center.pop : 0);
+    c.role = 'merchant';
+    c.radius = 0;   // it keeps to its spot
+    return c;
+  }
+
+  // The people or creatures living at a site, and for a village its merchant, who is the last of them
   function siteResidents(site) {
     if (residents.has(site.id)) return residents.get(site.id);
     const def = RESIDENTS[site.type];
@@ -458,6 +489,7 @@ function create(world) {
           if ((x !== site.x || y !== site.y) && canStand(c, x, y)) { c.x = x; c.y = y; list.push(c); break; }
         }
       }
+      if (site.type === 'village') list.push(merchantOf(site, sx, sy));
     }
     residents.set(site.id, list);
     if (residents.size > MAX_CELLS) residents.delete(residents.keys().next().value);
@@ -631,9 +663,9 @@ function create(world) {
 }
 
 const CreatureGen = {
-  create, chances, moodAt, lineFor, nameOf, isPerson, canTalk, canFight, canHeal,
+  create, chances, moodAt, lineFor, nameOf, nameFor, isPerson, canTalk, canFight, canHeal, canTrade,
   MOODS, MOOD_ODDS, TEMPERAMENT, NAMES, LINES, MAX_LEVEL, NOTICE, KEEP, GREET, CLOSE, CALM, ROAM,
-  SPAWN_GRID, SPAWNS, FRIENDLY_ANYWHERE, RESIDENTS, TERRAIN_GROUP, MOVES, AQUATIC, ALL_ART, PLATINO_ODDS,
+  SPAWN_GRID, SPAWNS, FRIENDLY_ANYWHERE, RESIDENTS, MERCHANT_ART, TERRAIN_GROUP, MOVES, AQUATIC, ALL_ART, PLATINO_ODDS,
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = CreatureGen;

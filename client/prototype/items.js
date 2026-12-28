@@ -4,7 +4,8 @@
  * Says what there is to carry, what a pack holds and what can be done with
  * it, and what is found where: what a beaten creature leaves behind, what a
  * place holds for the one who reaches it, and the odd thing lying on the
- * ground.
+ * ground. It also says what a village's merchant has for sale on a given day,
+ * and what buying and selling cost and pay.
  *
  * Every item has a kind, a weight, a value and a power:
  *   kind    'weapon', 'potion' or 'clothing'. It decides what power means and
@@ -27,7 +28,9 @@
  *
  * Like the world and the creatures, what is found is a pure function of
  * where, when and which fight, so that a server can work out the same finds.
- * Whether a player has already taken a find is the page's to remember.
+ * Whether a player has already taken a find is the page's to remember. What
+ * a merchant has for sale is a pure function of its village and the day in
+ * the same way.
  *
  * This file has no drawing code and knows nothing about pictures, except that
  * clothing names the character sprite it is (see chargen.js).
@@ -86,8 +89,20 @@ const FIND_COINS_MAX = 5;
 const FIND_ITEM = 'potion';     // the rest are one of these
 const DAY_SECS = 86400;
 
-// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 103, combat.js 110 to 114)
-const S_DROP = 120, S_SITE_FIND = 121, S_FIND = 122, S_FIND_X = 123, S_FIND_Y = 124, S_FIND_WHAT = 125;
+// Trade. A merchant asks what a thing is worth and pays a share of that. Its
+// shelf holds every potion it can get, and a few weapons and pieces of
+// clothing that change from day to day. What it can get depends on the level
+// of its village (0 to 15, as for a creature living there): things worth no
+// more than a cap that rises with the level. Of the weapons and clothing it
+// takes only the dearer ones, so that better goods are found in wilder places.
+const SELL_SHARE = 0.5;         // a merchant pays this share of what a thing is worth, and never less than 1 gold
+const STOCK_CAP_BASE = 40, STOCK_CAP_PER_LEVEL = 20;   // worth no more than this base, plus this for each level
+const STOCK_FLOOR_SHARE = 0.2;  // weapons and clothing: and no less than this share of the cap, unless too few are
+const STOCK_COUNT = { weapon: 2, clothing: 2 };   // how many of each of these kinds are on the shelf on any one day
+
+// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 104, combat.js 110 to 114)
+const S_DROP = 120, S_SITE_FIND = 121, S_FIND = 122, S_FIND_X = 123, S_FIND_Y = 124, S_FIND_WHAT = 125,
+      S_STOCK = 126;
 
 // ============================================================
 // WHAT THERE IS
@@ -376,9 +391,99 @@ function findsNear(x, y, range, day) {
   return list;
 }
 
+// ============================================================
+// TRADE
+// ============================================================
+// What a merchant asks for an item, in gold
+function price(id) {
+  const item = get(id);
+  return item ? item.value : 0;
+}
+
+// What a merchant pays for an item, in gold
+function offer(id) {
+  const item = get(id);
+  return item ? Math.max(1, Math.floor(item.value * SELL_SHARE)) : 0;
+}
+
+// What a merchant of each level can get, by kind, dearest first: the things
+// worth no more than the cap for that level. Of a kind it shows only some of
+// (see STOCK_COUNT) it takes those worth no less than a share of the cap, and
+// where that leaves fewer than it shows, the next dearest below make up the
+// number. Things of the same value keep the order of LIST.
+const shelvesAt = [];
+for (let level = 0; level <= 15; level++) {
+  const cap = STOCK_CAP_BASE + STOCK_CAP_PER_LEVEL * level, least = Math.floor(cap * STOCK_FLOOR_SHARE);
+  const shelf = {};
+  for (const kind of KINDS) {
+    const under = LIST.filter(item => item.kind === kind && item.value <= cap)
+      .map((item, i) => ({ item, i })).sort((a, b) => b.item.value - a.item.value || a.i - b.i).map(e => e.item);
+    let keep = under.length;
+    if (STOCK_COUNT[kind] !== undefined) {
+      keep = 0;
+      while (keep < under.length && under[keep].value >= least) keep++;
+      keep = Math.max(keep, STOCK_COUNT[kind]);
+    }
+    shelf[kind] = under.slice(0, keep).map(item => item.id);
+  }
+  shelvesAt.push(shelf);
+}
+
+// What the merchant of the village in site grid square (gx, gy) has for sale
+// on a given day: a list of item ids, each of which it sells as many of as
+// the player can pay for. level is that of the village, 0 to 15. It has every
+// potion it can get, and STOCK_COUNT weapons and pieces of clothing picked
+// for the day from those it can get. The list is in the order a pack is
+// listed in: weapons, potions, clothing, the dearest of each first.
+function stock(gx, gy, level, day) {
+  const shelf = shelvesAt[clampLevel(level)];
+  // The day is folded into the coordinates, as for the things on the ground
+  const a = gx ^ Math.imul(day, 0x9E3779B1), b = gy + day;
+  let n = 0;
+  const ids = [];
+  for (const kind of KINDS) {
+    const from = shelf[kind].slice(), want = STOCK_COUNT[kind];
+    if (want === undefined) { for (const id of from) ids.push(id); continue; }
+    // Pick without repeats: each pick takes one of those left
+    for (let i = 0; i < want && from.length; i++) {
+      const at = Math.floor(hash(a + 7919 * n++, b, S_STOCK) * from.length);
+      ids.push(from.splice(at, 1)[0]);
+    }
+  }
+  return ids.sort((x, y) => KINDS.indexOf(BY_ID[x].kind) - KINDS.indexOf(BY_ID[y].kind) ||
+    BY_ID[y].value - BY_ID[x].value || LIST.indexOf(BY_ID[x]) - LIST.indexOf(BY_ID[y]));
+}
+
+// Why the owner of a pack cannot buy an item: 'gold' if they have too little,
+// 'room' if it is too heavy for what they already carry, or null if they can
+function cannotBuy(pack, id) {
+  const item = get(id);
+  if (!item || pack.gold < item.value) return 'gold';
+  return room(pack, id) < 1 ? 'room' : null;
+}
+
+// Buy one of an item from a merchant whose stock is `selling` (see stock).
+// Returns true if it was bought: it has to be on the shelf, paid for and carried.
+function buy(pack, id, selling) {
+  if (selling.indexOf(id) < 0 || cannotBuy(pack, id)) return false;
+  pack.gold -= price(id);
+  add(pack, id, 1);
+  return true;
+}
+
+// Sell one of an item to a merchant, who buys anything. Returns the gold
+// paid, or 0 if the pack held none of it.
+function sell(pack, id) {
+  if (!remove(pack, id, 1)) return 0;
+  const paid = offer(id);
+  pack.gold = Math.min(pack.gold + paid, 0x7fffffff);
+  return paid;
+}
+
 const Items = {
   get, emptyPack, clean, count, load, room, add, remove, wield, wear, takeOff, using, gear, wearing, potionFor,
   contents, take, fits, pick, drop, siteFind, dayOf, findAt, findsNear,
+  price, offer, stock, cannotBuy, buy, sell,
   LIST, KINDS, CARRY, FIND_GRID, VERSION,
 };
 
