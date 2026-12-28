@@ -57,10 +57,10 @@ const SPREAD = 0.15;            // every hit varies this much either side of its
 const ARMOR_MOST = 0.5;         // armor never takes more than this share off a hit, however much of it is worn
 
 const XP_PER_CREATURE_LEVEL = 10;  // a win gives this times (creature level + 1)
-const XP_NEXT_PER_LEVEL = 40;      // going up a level takes this times the current level
+const XP_NEXT = 20;                // going up from level n takes this times n times (n + 1): 40, 120, 240, 400 ...
 const BEYOND = 4;               // a creature this many levels above the player is called out as far beyond them
 
-// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 103)
+// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 105)
 const S_FIGHT = 110, S_INTENT = 111, S_PLAYER = 112, S_CREATURE = 113, S_INTENT_LINE = 114;
 
 const CHOICES = ['strike', 'guard', 'back'];
@@ -254,7 +254,9 @@ function ignoreHit(creatureLevel, playerHealth, gear) {
 // ============================================================
 function xpFor(creatureLevel) { return XP_PER_CREATURE_LEVEL * (creatureLevel + 1); }
 
-function xpToNext(level) { return XP_NEXT_PER_LEVEL * level; }
+// What going up from `level` takes. It is as much as 2 x level wins over
+// creatures of the player's own level, so each level takes longer than the last.
+function xpToNext(level) { return XP_NEXT * level * (level + 1); }
 
 // A player at `level` with `xp` toward the next one beats a creature.
 // Returns { level, xp, gained, levelsUp }.

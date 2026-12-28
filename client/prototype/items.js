@@ -104,7 +104,7 @@ const STOCK_CAP_BASE = 40, STOCK_CAP_PER_LEVEL = 20;   // worth no more than thi
 const STOCK_FLOOR_SHARE = 0.2;  // weapons, armor and clothing: and no less than this share of the cap, unless too few are
 const STOCK_COUNT = { weapon: 2, armor: 2, clothing: 2 };   // how many of each of these kinds are on the shelf on any one day
 
-// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 104, combat.js 110 to 114)
+// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 105, combat.js 110 to 114)
 const S_DROP = 120, S_SITE_FIND = 121, S_FIND = 122, S_FIND_X = 123, S_FIND_Y = 124, S_FIND_WHAT = 125,
       S_STOCK = 126;
 

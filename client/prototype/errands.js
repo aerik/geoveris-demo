@@ -63,7 +63,7 @@ const ITEM_WORTH_MOST = 1.6;    // such a thing is worth at least the gold it st
 const PAY_KINDS = ['weapon', 'armor', 'potion'];   // the kinds of thing an errand pays in: things of use
 const DAY_SECS = 86400;
 
-// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 104, combat.js 110 to 114, items.js 120 to 126)
+// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 105, combat.js 110 to 114, items.js 120 to 126)
 const S_OFFER = 130, S_KIND = 131, S_WHERE = 132, S_THING = 133, S_PAY = 134, S_PAY_ITEM = 135, S_GIVER = 136;
 
 // What is carried and what is fetched: how it reads with "a" and with "the"

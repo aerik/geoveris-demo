@@ -258,6 +258,54 @@ const VILLAGE_NAME_B = ['brook', 'by', 'dale', 'field', 'ford', 'haven', 'holm',
 const CAVE_NAME_A = ['Black', 'Bone', 'Echo', 'Ember', 'Frost', 'Grim', 'Iron', 'Moss', 'Shadow', 'Storm', 'Whisper', 'Wolf'];
 const CAVE_NAME_B = ['Burrow', 'Cavern', 'Delve', 'Den', 'Grotto', 'Hollow', 'Maw', 'Pit'];
 
+// Names are dealt out by rule, not picked by hash. Picked by hash, two places
+// side by side can draw the same name, and a player sent to "Stanstead" has to
+// be sent to one place. So every grid square has a name of each kind, whether
+// or not a site stands in it: square (gx, gy) has name number
+// (gx + step * gy) mod n in a list of n names. With the right step a number
+// comes again only far away, in every direction. The price is that the names
+// lie in a pattern that repeats across the world.
+
+// The step that keeps two squares with the same number furthest apart, and
+// how far apart that is: the larger of their east-west and north-south
+// distances, in squares.
+function nameSpread(n) {
+  let best = { step: 1, apart: 1 };
+  for (let step = 2; step < n; step++) {
+    let apart = n;   // along a row the number comes again after n squares
+    for (let dy = 1; dy < apart; dy++) {
+      const r = ((-step * dy) % n + n) % n;   // how far east the number of this square is found dy rows up
+      apart = Math.min(apart, Math.max(dy, Math.min(r, n - r)));
+    }
+    if (apart > best.apart) best = { step, apart };
+  }
+  return best;
+}
+
+// Every name two lists can make, with the step to deal them out by. Their
+// order is mixed by hash, so that neighbors do not get names that follow each
+// other in the lists.
+function dealNames(first, second, join) {
+  const names = [];
+  for (const a of first) for (const b of second) names.push(a + join + b);
+  for (let i = names.length - 1; i > 0; i--) {
+    const j = Math.floor(hash(i, names.length, S_SITE_NAME) * (i + 1));
+    const held = names[i]; names[i] = names[j]; names[j] = held;
+  }
+  return Object.assign({ names }, nameSpread(names.length));
+}
+
+const SITE_NAMES = {
+  village: dealNames(VILLAGE_NAME_A, VILLAGE_NAME_B, ''),
+  cave:    dealNames(CAVE_NAME_A, CAVE_NAME_B, ' '),
+};
+
+// The name of a site of this type in grid square (gx, gy)
+function siteName(type, gx, gy) {
+  const deal = SITE_NAMES[type], n = deal.names.length;
+  return deal.names[((gx + deal.step * gy) % n + n) % n];
+}
+
 // Structures are stored by their offset from the site center, packed into one number
 function itemKey(dx, dy) { return (dx + 64) * 128 + (dy + 64); }
 
@@ -272,10 +320,7 @@ function siteChances(ter, pop) {
 function makeSite(gx, gy, type, x, y) {
   const def = SITE_TYPES[type];
   const radius = def.radius[0] + Math.floor(hash(gx, gy, S_SITE_SIZE) * (def.radius[1] - def.radius[0] + 1));
-  const pickName = (list, n) => list[Math.floor(hash(gx, gy, S_SITE_NAME + n) * list.length)];
-  const name = type === 'village'
-    ? pickName(VILLAGE_NAME_A, 0) + pickName(VILLAGE_NAME_B, 1)
-    : pickName(CAVE_NAME_A, 0) + ' ' + pickName(CAVE_NAME_B, 1);
+  const name = siteName(type, gx, gy);
   const items = new Map();
   // Deterministic stream of rolls for laying out this site
   let n = 0;
@@ -550,7 +595,7 @@ function create(lookup) {
 
 const WorldGen = {
   create, hash, vnoise, fnoise,
-  CHUNK, FAMILIES, HAS_EDGES, LAYERS, RANK, DECOR_KEYS, TERRAIN, SITE_GRID, SITE_TYPES, siteChances, itemKey,
+  CHUNK, FAMILIES, HAS_EDGES, LAYERS, RANK, DECOR_KEYS, TERRAIN, SITE_GRID, SITE_TYPES, SITE_NAMES, siteChances, siteName, itemKey,
   EDGE_FILL, EDGE_HOLE_SE, EDGE_HOLE_SW, EDGE_HOLE_NE, EDGE_HOLE_NW,
 };
 

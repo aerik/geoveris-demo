@@ -55,14 +55,19 @@ const PLATINO_ODDS = 1000;
 // Hash channels (worldgen.js uses numbers below 80 and 999)
 const S_ROLL = 80, S_PICK = 81, S_X = 82, S_Y = 83, S_SEED = 84, S_VARIANT = 85, S_RARE = 86,
       S_WANDER = 90, S_RES_COUNT = 95, S_RES_PICK = 96, S_RES_X = 97, S_RES_Y = 98, S_RES_SEED = 99,
-      S_MOOD = 100, S_LINE = 101, S_TALK = 102, S_CHAT = 103, S_MERCHANT = 104;
+      S_MOOD = 100, S_LINE = 101, S_TALK = 102, S_CHAT = 103, S_MERCHANT = 104, S_LEVEL = 105;
 
 // Level: what is at stake in meeting a creature, whatever its attitude. A
 // trader with rare goods is as high as a monster with rare loot. For now it
 // comes only from where the creature lives: the emptier the place, the higher.
-// Nuisances are the small stuff found everywhere and are always level 0.
+// A place has a level, and those who live in a village or a cave are of it.
+// A wild creature is of that level or up to LEVEL_SPREAD below, each as
+// likely, so that a player finds something between the nuisances and the
+// strongest a place holds. Nuisances are the small stuff found everywhere and
+// are always level 0.
 const MAX_POP = 15;           // highest population value in the geodata
 const MAX_LEVEL = MAX_POP;    // so levels run 0 to 15
+const LEVEL_SPREAD = 4;       // a wild creature is at most this many levels below the level of its place
 
 // Reacting to the player, in tiles and seconds
 const NOTICE = 7;             // a creature reacts when the player comes within this distance
@@ -357,11 +362,18 @@ function moveOf(art) {
   return MOVES[MOVE_OF[art] || (art.indexOf('group:') === 0 ? 'person' : 'small')];
 }
 
+// The level of a wild creature that is not a nuisance, in a place of level
+// placeLevel. It is never below 1, unless the place itself is level 0.
+function wildLevel(placeLevel, seed) {
+  const below = Math.floor(hash(seed, 0, S_LEVEL) * (LEVEL_SPREAD + 1));
+  return Math.max(Math.min(placeLevel, 1), placeLevel - below);
+}
+
 function makeCreature(id, art, kind, x, y, seed, variant, site, pop) {
   const move = moveOf(art);
   return {
     id, art, kind,
-    level: kind === 'nuisance' ? 0 : MAX_LEVEL - pop,
+    level: kind === 'nuisance' ? 0 : site ? MAX_LEVEL - pop : wildLevel(MAX_LEVEL - pop, seed),
     x, y,                               // home tile
     variant,                            // 0-255, picks the person within a group
     seed,                               // integer; drives this creature's wandering
@@ -665,7 +677,7 @@ function create(world) {
 
 const CreatureGen = {
   create, chances, moodAt, lineFor, nameOf, nameFor, isPerson, canTalk, canFight, canHeal, canTrade,
-  MOODS, MOOD_ODDS, TEMPERAMENT, NAMES, LINES, MAX_LEVEL, NOTICE, KEEP, GREET, CLOSE, CALM, ROAM,
+  MOODS, MOOD_ODDS, TEMPERAMENT, NAMES, LINES, MAX_LEVEL, LEVEL_SPREAD, wildLevel, NOTICE, KEEP, GREET, CLOSE, CALM, ROAM,
   SPAWN_GRID, SPAWNS, FRIENDLY_ANYWHERE, RESIDENTS, MERCHANT_ART, TERRAIN_GROUP, MOVES, AQUATIC, ALL_ART, PLATINO_ODDS,
 };
 
