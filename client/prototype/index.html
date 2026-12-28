@@ -23,7 +23,9 @@ canvas {
   border-radius: 4px;
   pointer-events: none;
   z-index: 10;
-  line-height: 1.4;
+  line-height: 1.25;
+  /* Never under the player's box at the top right: that box is 112 wide, and 4 from the edge, as this is */
+  max-width: calc(100vw - 124px);
 }
 #about, #remake {
   position: fixed;
@@ -1104,8 +1106,10 @@ function gpsDebugText() {
     const avg = gpsSteps.reduce((a, b) => a + b, 0) / gpsSteps.length;
     stepText = gpsStep.m.toFixed(1) + ' m / ' + gpsStep.secs.toFixed(1) + ' s (avg ' + avg.toFixed(1) + ')';
   }
+  // A line each: side by side they made the box wider than a phone has room for beside the player's box
   return `GPS +/-${Math.round(gpsAccuracy)} m (${gpsFixes.length} fixes)<br>` +
-    `Speed ${speedText} | Step ${stepText}`;
+    `Speed ${speedText}<br>` +
+    `Step ${stepText}`;
 }
 
 function initGPS() {
