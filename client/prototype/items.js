@@ -8,17 +8,19 @@
  * and what buying and selling cost and pay.
  *
  * Every item has a kind, a weight, a value and a power:
- *   kind    'weapon', 'potion' or 'clothing'. It decides what power means and
- *           what can be done with the item.
+ *   kind    'weapon', 'armor', 'potion' or 'clothing'. It decides what power
+ *           means and what can be done with the item.
  *   weight  what it adds to the load. A pack carries at most CARRY.
  *   value   what it is worth, in gold.
  *   power   weapon:   added to the player's strike while it is wielded
+ *           armor:    its protection: taken off every hit that lands on the
+ *                     player while it is worn (see combat.js for how far)
  *           potion:   the health it gives back
  *           clothing: nothing; clothing only changes how the character looks
  *
- * Planned, not built: armor (worn, as clothing is here, with power meaning
- * how much protection it gives) and shields. gear() is where what they give
- * would be added up.
+ * Armor is worn as clothing is, one thing in each place: body armor over the
+ * clothes, a helmet on the head, where a hat would be, and a shield on the
+ * arm. The protection of everything worn is added up by gear().
  *
  * Gold is a number, not an item. It weighs nothing.
  *
@@ -33,7 +35,8 @@
  * the same way.
  *
  * This file has no drawing code and knows nothing about pictures, except that
- * clothing names the character sprite it is (see chargen.js).
+ * clothing and armor name the sprite they are (see chargen.js; a shield's is
+ * for the page to draw).
  *
  * Portability: like worldgen.js, results use only 32-bit integer math plus
  * + - * / and Math.floor.
@@ -53,7 +56,7 @@ const hash = WG.hash;
 // ============================================================
 const VERSION = 1;
 const CARRY = 20;               // the most weight a pack holds
-const KINDS = ['weapon', 'potion', 'clothing'];   // also the order a pack is listed in
+const KINDS = ['weapon', 'armor', 'potion', 'clothing'];   // also the order a pack is listed in
 
 // What a beaten creature leaves, by its level (0 to 15, see creaturegen.js)
 const DROP_GOLD_PEST_CHANCE = 0.4;   // a level 0 creature has a coin or two this often
@@ -70,7 +73,7 @@ const DROP_ITEM_MAX = 0.6;           // ... this
 const PICK_CAP_BASE = 20, PICK_CAP_PER_LEVEL = 15;
 const PICK_FLOOR_SHARE = 0.25;
 // How many chances each kind gets in a pick. Potions are used up, so they turn up most.
-const PICK_CHANCES = { weapon: 2, potion: 4, clothing: 1 };
+const PICK_CHANCES = { weapon: 2, armor: 1, potion: 4, clothing: 1 };
 
 // What a place holds for the player who first walks into it
 const VILLAGE_GOLD = [5, 14];        // a village: a healing potion and this much gold
@@ -90,15 +93,16 @@ const FIND_ITEM = 'potion';     // the rest are one of these
 const DAY_SECS = 86400;
 
 // Trade. A merchant asks what a thing is worth and pays a share of that. Its
-// shelf holds every potion it can get, and a few weapons and pieces of
-// clothing that change from day to day. What it can get depends on the level
-// of its village (0 to 15, as for a creature living there): things worth no
-// more than a cap that rises with the level. Of the weapons and clothing it
-// takes only the dearer ones, so that better goods are found in wilder places.
+// shelf holds every potion it can get, and a few weapons and pieces of armor
+// and of clothing that change from day to day. What it can get depends on the
+// level of its village (0 to 15, as for a creature living there): things
+// worth no more than a cap that rises with the level. Of the weapons, armor
+// and clothing it takes only the dearer ones, so that better goods are found
+// in wilder places.
 const SELL_SHARE = 0.5;         // a merchant pays this share of what a thing is worth, and never less than 1 gold
 const STOCK_CAP_BASE = 40, STOCK_CAP_PER_LEVEL = 20;   // worth no more than this base, plus this for each level
-const STOCK_FLOOR_SHARE = 0.2;  // weapons and clothing: and no less than this share of the cap, unless too few are
-const STOCK_COUNT = { weapon: 2, clothing: 2 };   // how many of each of these kinds are on the shelf on any one day
+const STOCK_FLOOR_SHARE = 0.2;  // weapons, armor and clothing: and no less than this share of the cap, unless too few are
+const STOCK_COUNT = { weapon: 2, armor: 2, clothing: 2 };   // how many of each of these kinds are on the shelf on any one day
 
 // Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 104, combat.js 110 to 114)
 const S_DROP = 120, S_SITE_FIND = 121, S_FIND = 122, S_FIND_X = 123, S_FIND_Y = 124, S_FIND_WHAT = 125,
@@ -106,11 +110,16 @@ const S_DROP = 120, S_SITE_FIND = 121, S_FIND = 122, S_FIND_X = 123, S_FIND_Y = 
 
 // ============================================================
 // WHAT THERE IS
-// wear: for clothing, the slot of the character it goes in and the sprite it
-// is, both as chargen.js names them. One thing is worn in each slot.
+// wear: for clothing and armor, the slot of the character it goes in and the
+// sprite it is, both as chargen.js names them. One thing is worn in each
+// slot, so a helmet takes the place of a hat. 'shield' is a slot of its own
+// that chargen.js does not know: the page draws a shield over the finished
+// character, as it does a weapon.
 // ============================================================
 const hat = (sprite) => ({ slot: 'hat', sprite });
 const outfit = (sprite) => ({ slot: 'outfit', sprite });
+const over = (sprite) => ({ slot: 'over', sprite });
+const shield = (sprite) => ({ slot: 'shield', sprite });
 
 const LIST = [
   { id: 'club',          name: 'Club',                  kind: 'weapon',   weight: 3, value: 8,   power: 1 },
@@ -119,6 +128,13 @@ const LIST = [
   { id: 'spear',         name: 'Spear',                 kind: 'weapon',   weight: 4, value: 50,  power: 3 },
   { id: 'sword',         name: 'Sword',                 kind: 'weapon',   weight: 3, value: 60,  power: 3 },
   { id: 'axe',           name: 'Axe',                   kind: 'weapon',   weight: 5, value: 80,  power: 4 },
+
+  { id: 'wooden-shield', name: 'Wooden shield',         kind: 'armor',    weight: 3, value: 35,  power: 1, wear: shield('wooden-shield') },
+  { id: 'leather-armor', name: 'Leather armor',         kind: 'armor',    weight: 3, value: 45,  power: 1, wear: over('armor-leather') },
+  { id: 'iron-helmet',   name: 'Iron helmet',           kind: 'armor',    weight: 2, value: 50,  power: 1, wear: hat('helmet-001') },
+  { id: 'iron-shield',   name: 'Iron shield',           kind: 'armor',    weight: 5, value: 100, power: 2, wear: shield('iron-shield') },
+  { id: 'chainmail',     name: 'Chainmail',             kind: 'armor',    weight: 6, value: 110, power: 2, wear: over('armor-chain') },
+  { id: 'plate-armor',   name: 'Plate armor',           kind: 'armor',    weight: 9, value: 220, power: 3, wear: over('armor-plate') },
 
   { id: 'potion',        name: 'Healing potion',        kind: 'potion',   weight: 1, value: 20,  power: 10 },
   { id: 'potion-strong', name: 'Strong healing potion', kind: 'potion',   weight: 1, value: 60,  power: 25 },
@@ -222,7 +238,7 @@ function wield(pack, id) {
   return true;
 }
 
-// Put a piece of clothing on, in place of whatever was worn in its slot
+// Put a piece of clothing or armor on, in place of whatever was worn in its slot
 function wear(pack, id) {
   const item = get(id);
   if (!item || !item.wear || !count(pack, id)) return false;
@@ -230,7 +246,7 @@ function wear(pack, id) {
   return true;
 }
 
-// Take off a piece of clothing that is being worn
+// Take off a piece of clothing or armor that is being worn
 function takeOff(pack, id) {
   const item = get(id);
   if (!item || !item.wear || pack.wear[item.wear.slot] !== id) return false;
@@ -245,14 +261,20 @@ function using(pack, id) {
   return false;
 }
 
-// What the things in use add to the player in a fight: { power }, the wielded
-// weapon's. Armor, when there is some, would add its protection here.
+// What the things in use add to the player in a fight: { power, armor }, the
+// wielded weapon's power and the protection of all the armor worn
 function gear(pack) {
   const weapon = get(pack.wield);
-  return { power: weapon && count(pack, weapon.id) ? weapon.power : 0 };
+  let armor = 0;
+  for (const slot in pack.wear) {
+    const item = get(pack.wear[slot]);
+    if (item && item.kind === 'armor' && count(pack, item.id)) armor += item.power;
+  }
+  return { power: weapon && count(pack, weapon.id) ? weapon.power : 0, armor };
 }
 
-// The sprites of the clothing worn, as chargen.js takes them: { slot: sprite }
+// The sprites of the clothing and armor worn, as chargen.js takes them:
+// { slot: sprite }. A shield is among them, under 'shield'.
 function wearing(pack) {
   const out = {};
   for (const slot in pack.wear) {
@@ -275,8 +297,8 @@ function potionFor(pack, missing) {
   return fits ? fits.id : least ? least.id : null;
 }
 
-// Everything in the pack, as [{ item, count, using }]: weapons, then potions,
-// then clothing, the most valuable of each first
+// Everything in the pack, as [{ item, count, using }]: weapons, then armor,
+// potions and clothing, the most valuable of each first
 function contents(pack) {
   const list = [];
   for (const item of LIST) if (count(pack, item.id)) list.push({ item, count: count(pack, item.id), using: using(pack, item.id) });
@@ -432,9 +454,9 @@ for (let level = 0; level <= 15; level++) {
 // What the merchant of the village in site grid square (gx, gy) has for sale
 // on a given day: a list of item ids, each of which it sells as many of as
 // the player can pay for. level is that of the village, 0 to 15. It has every
-// potion it can get, and STOCK_COUNT weapons and pieces of clothing picked
-// for the day from those it can get. The list is in the order a pack is
-// listed in: weapons, potions, clothing, the dearest of each first.
+// potion it can get, and STOCK_COUNT weapons and pieces of armor and of
+// clothing picked for the day from those it can get. The list is in the order
+// a pack is listed in: weapons, armor, potions, clothing, the dearest of each first.
 function stock(gx, gy, level, day) {
   const shelf = shelvesAt[clampLevel(level)];
   // The day is folded into the coordinates, as for the things on the ground

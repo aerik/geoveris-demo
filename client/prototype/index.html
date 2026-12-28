@@ -300,6 +300,7 @@ canvas {
 <script src="chargen.js"></script>
 <script src="travel.js"></script>
 <script src="items.js"></script>
+<script src="errands.js"></script>
 <script>
 'use strict';
 
@@ -356,6 +357,7 @@ const MAP_DRAG_SLOP = 6;        // screen pixels a finger must move before the m
 const MAP_PAPER = '#d9c7a0';    // ground the player has not seen
 const MAP_INK = '#2a1c10';      // names and outlines on the map
 const MAP_HALO = 'rgba(240, 228, 196, 0.9)';  // around names, so they read over any ground
+const MAP_ERRAND = '#b5442f';   // the ring around the place the player's errand leads to
 const MAP_UNKNOWN = [119, 119, 119];  // ground color for a family whose tile art is missing
 const ANIM_MS = 150;            // ms per walk frame
 const WALK_FRAMES = [0, 1, 2, 1];   // a walk sheet's columns are step, stand, other step: a walk goes through the stand between steps
@@ -419,7 +421,11 @@ const GLINT_MS = 1400;          // how long one pulse of the ring around somethi
 const GOLD_COLOR = '#fd5';
 const DROP_SURE_MS = 2500;      // how long a Drop button waits for its second tap
 const ICON_PX = 16;             // size of an item picture
-const MERCHANT_MARK = 32;       // screen pixels; size of the coins drawn over a merchant's head, so it can be told from its neighbors
+const HEAD_MARK = 32;           // screen pixels; size of the picture drawn over a head so that one can be told from its neighbors: coins for a merchant, a scroll for a villager with an errand
+const ERRAND_KEY = 'geoveris.errand';     // localStorage key for the errand the player is on
+const ERRANDS_KEY = 'geoveris.errands';   // localStorage key for the errands finished today
+const ERRAND_RETRY_MS = 500;    // how often a village is asked again for its errand while the world around it is still loading
+const ERRAND_VILLAGES_MAX = 200;   // villages whose errand of the day is kept ready; the one longest kept is dropped beyond this
 const WARN_COLOR = '#f96';      // text that warns: a heavy blow coming, a creature far beyond the player
 const HEALTH_COLOR = '#5c5', HURT_COLOR = '#e55', XP_COLOR = '#fd5', BAR_BACK = 'rgba(170, 170, 255, 0.2)';
 
@@ -758,19 +764,24 @@ async function composeSheet(c, wearing) {
 }
 
 // Make the pictures of the player's character again: what the builder made,
-// with the found clothing it wears and the weapon it holds (see items.js).
-// Called whenever any of those changes.
-//   images.character        the walk sheet, weapon in hand
-//   images.characterAttack  its attack frames. The weapon is not put through
-//                           attackSheet() with the body, which would cut a
-//                           long one in two at the waist: it is drawn over
-//                           the finished frames, a pixel higher where the
-//                           upper body is lifted.
+// with the found clothing and armor it wears, the shield on its arm and the
+// weapon it holds (see items.js). Called whenever any of those changes.
+//   images.character        the walk sheet, shield on the arm and weapon in hand
+//   images.characterAttack  its attack frames. What is held is not put
+//                           through attackSheet() with the body, which would
+//                           cut a long weapon in two at the waist: it is
+//                           drawn over the finished frames, a pixel higher
+//                           where the upper body is lifted.
 let dressings = 0;         // counts calls, so that a slow one does not overwrite a later one
 async function dress() {
   const turn = ++dressings;
-  const body = charGen && character ? await composeSheet(character, Items.wearing(pack)) : null;
-  const weapon = pack.wield ? await partImage('weapon/' + pack.wield + '.png') : null;
+  const wearing = Items.wearing(pack);
+  const body = charGen && character ? await composeSheet(character, wearing) : null;
+  // The shield first, so that the weapon is drawn across it
+  const held = (await Promise.all([
+    wearing.shield ? partImage('shield/' + wearing.shield + '.png') : null,
+    pack.wield ? partImage('weapon/' + pack.wield + '.png') : null,
+  ])).filter(Boolean);
   if (turn !== dressings) return;
   const bare = body || images.plain;   // the plain body, if the parts would not load
   if (!bare) return;
@@ -780,13 +791,13 @@ async function dress() {
   const g = walk.getContext('2d');
   g.drawImage(bare, 0, 0);
   const attack = buildAttackSheet(bare, CHAR_W, CHAR_H);
-  if (weapon) {
-    g.drawImage(weapon, 0, 0);
-    const a = attack.getContext('2d');
+  const a = attack.getContext('2d');
+  for (const thing of held) {
+    g.drawImage(thing, 0, 0);
     for (let row = 0; row < 4; row++) {
       const top = row * CHAR_H;
-      a.drawImage(weapon, CHAR_W, top, CHAR_W, CHAR_H, CHAR_W, top, CHAR_W, CHAR_H);
-      for (const col of [0, 2]) a.drawImage(weapon, col * CHAR_W, top + 1, CHAR_W, CHAR_H - 1, col * CHAR_W, top, CHAR_W, CHAR_H - 1);
+      a.drawImage(thing, CHAR_W, top, CHAR_W, CHAR_H, CHAR_W, top, CHAR_W, CHAR_H);
+      for (const col of [0, 2]) a.drawImage(thing, col * CHAR_W, top + 1, CHAR_W, CHAR_H - 1, col * CHAR_W, top, CHAR_W, CHAR_H - 1);
     }
   }
   images.character = walk;
@@ -963,12 +974,13 @@ let following = false;    // true while walking to catch up with the GPS target
 
 // Sites
 let nearbySites = [];     // sites within SITE_SCAN_RANGE, refreshed every SITE_SCAN_MS
-let targetSite = null;    // the site the compass points to: { site, north, east, dist, lead } in meters
+let targetSite = null;    // the site the compass points to: { site, north, east, dist, lead, errand } in meters
 let leadId = loadLead();  // id of the undiscovered site somebody told the player about, or null
 let lead = null;          // that site, once its geodata has loaded
 let lastSiteScan = 0;
 let discovered = loadSet(DISCOVERED_KEY);  // ids of sites the player has seen on screen
-let banner = null;        // { text, until }
+let banner = null;        // { text, until }, and sub for a second line
+let bannersWaiting = [];  // banners to be shown one after another once the one now up is over: { text, sub }
 
 // Creatures
 let nearbyCreatures = []; // creatures whose home is on or near the screen, refreshed every CREATURE_SCAN_MS
@@ -995,6 +1007,11 @@ let picked = loadPicked();      // { day, ids }: the things picked up off the gr
 let nearbyFinds = [];           // things lying on the ground on or near the screen, refreshed every FIND_SCAN_MS
 let lastFindScan = 0;
 const tooFull = new Set();      // finds and places the player has been told their pack is too full for, until the pack changes
+
+// Errands
+let errand = loadErrand();      // the errand the player is on, as errands.js describes one, or null
+let errandsDone = loadErrandsDone();   // { day, ids }: the errands finished on that day
+const villageErrands = new Map();   // village id -> { day, offer, giver, retryAt }: what the village asks today and who asks it
 
 let charPos = null;        // { x, y } world coords
 let cameraPos = null;      // { x, y } world coords
@@ -1352,7 +1369,8 @@ function siteInView(site) {
 }
 
 // Refresh nearby sites, mark any that have come into view as discovered,
-// and pick the nearest undiscovered one for the compass
+// and pick what the compass points to: the place the player's errand leads
+// to, else a place somebody told them about, else the nearest undiscovered one
 function updateSites(now) {
   if (now - lastSiteScan >= SITE_SCAN_MS) {
     lastSiteScan = now;
@@ -1388,6 +1406,13 @@ function updateSites(now) {
   if (lead) {
     const m = metersBetween(charPos.x, charPos.y, lead.x, lead.y);
     targetSite = { site: lead, north: m.north, east: m.east, dist: m.dist, lead: true };
+  }
+  // An errand takes the compass over from both, until it is done or given up
+  errandArrival(now);
+  if (errand) {
+    const to = Errands.target(errand);
+    const m = metersBetween(charPos.x, charPos.y, to.x, to.y);
+    targetSite = { site: to, north: m.north, east: m.east, dist: m.dist, errand: true };
   }
 }
 
@@ -1655,6 +1680,137 @@ function drinkPotion(id) {
 }
 
 // ============================================================
+// ERRANDS
+// errands.js says what a village asks on a day and what it pays; this
+// remembers which errand the player is on and which are done today, and
+// moves the errand on as the player walks into the place it leads to.
+// ============================================================
+function loadErrand() {
+  try {
+    return Errands.clean(JSON.parse(localStorage.getItem(ERRAND_KEY) || 'null'));
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveErrand() {
+  try {
+    if (errand) localStorage.setItem(ERRAND_KEY, JSON.stringify(errand));
+    else localStorage.removeItem(ERRAND_KEY);
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+// The errands finished today. Each day's errands are new, so the ones done
+// on an earlier day are forgotten.
+function loadErrandsDone() {
+  const day = Items.dayOf(Date.now() / 1000);
+  try {
+    const saved = JSON.parse(localStorage.getItem(ERRANDS_KEY) || 'null');
+    if (saved && saved.day === day && Array.isArray(saved.ids)) return { day, ids: new Set(saved.ids) };
+  } catch (e) { /* nothing usable saved */ }
+  return { day, ids: new Set() };
+}
+
+function saveErrandsDone() {
+  try {
+    localStorage.setItem(ERRANDS_KEY, JSON.stringify({ day: errandsDone.day, ids: [...errandsDone.ids] }));
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+// What a village asks today and who asks it: { offer, giver }, where giver is
+// the id of the villager. Null if it asks nothing today, if none of its
+// people is in a mood to ask, or while the world around it is still loading.
+function villageErrand(site) {
+  const day = Items.dayOf(Date.now() / 1000), now = performance.now();
+  let known = villageErrands.get(site.id);
+  if (!known || known.day !== day || (known.retryAt && now >= known.retryAt)) {
+    const made = Errands.offer(world, site, day);
+    const who = made ? Errands.giver(creatures.residents(site), site, day) : null;
+    known = { day, offer: who ? made : null, giver: who ? who.id : null, retryAt: made === undefined ? now + ERRAND_RETRY_MS : 0 };
+    villageErrands.delete(site.id);
+    villageErrands.set(site.id, known);
+    if (villageErrands.size > ERRAND_VILLAGES_MAX) villageErrands.delete(villageErrands.keys().next().value);
+  }
+  return known.offer ? known : null;
+}
+
+// The errand this creature has for the player now, or null. It has one if it
+// is the villager who asks today in its village, and the player has neither
+// done that errand nor is on it.
+function errandFrom(c) {
+  if (!c.site || c.site.type !== 'village') return null;
+  const known = villageErrand(c.site);
+  if (!known || known.giver !== c.id) return null;
+  if (errand && errand.id === known.offer.id) return null;
+  if (errandsDone.day !== known.day) errandsDone = { day: known.day, ids: new Set() };
+  return errandsDone.ids.has(known.offer.id) ? null : known.offer;
+}
+
+// The villager being met tells the player its errand. Pressed again, the
+// player takes it, and the compass leads to where it goes.
+function errandTalk() {
+  const made = meeting.errand;
+  if (!made) return;
+  if (errand) {
+    // One errand at a time. The button goes back to Talk.
+    meeting.text = Errands.busy(errand);
+    meeting.errand = null;
+    return;
+  }
+  const where = whereFromHere(made.to.x, made.to.y, true);
+  if (!meeting.asked) {
+    meeting.asked = true;
+    meeting.text = Errands.ask(made, where);
+    return;
+  }
+  const taken = Errands.accept(made);
+  if (!taken) return;
+  errand = taken;
+  saveErrand();
+  meeting.errand = null;
+  meeting.text = Errands.agreed(errand, where);
+}
+
+// Give up the errand the player is on. The village still has it to give, that day.
+function giveUpErrand() {
+  errand = null;
+  saveErrand();
+}
+
+// The errand moves on when the player walks into the place it leads to: the
+// thing to fetch is found, or the errand is done and paid. Walking in means
+// what it means for a place's own find: the player has seen the place, and
+// stands inside it.
+function errandArrival(now) {
+  if (!errand || (usingFallback && !steered) || (meeting && meeting.fight)) return;
+  const to = Errands.target(errand);
+  if (!discovered.has(to.id) || Math.hypot(to.x - charPos.x, to.y - charPos.y) > to.radius) return;
+  const step = Errands.arrive(errand, to.id);
+  if (step === 'got') {
+    saveErrand();
+    announce({ text: 'Found ' + Errands.thingOf(errand).the, sub: 'Take it back to ' + errand.from.name }, now);
+    if (packUi.open) showPack();
+  } else if (step === 'done') {
+    const paid = Errands.pay(errand, pack);
+    const today = Items.dayOf(Date.now() / 1000);
+    if (errandsDone.day !== today) errandsDone = { day: today, ids: new Set() };
+    if (errand.day === today) errandsDone.ids.add(errand.id);   // an errand of an earlier day is no longer on offer anyway
+    saveErrandsDone();
+    errand = null;
+    saveErrand();
+    packGained();
+    announce({ text: 'Errand done at ' + to.name, sub: Errands.paidText(paid) }, now);
+  }
+}
+
+// Show a banner as soon as the one now up is over, so that neither is lost:
+// a place's find and an errand's pay can come at the same step
+function announce(b, now) {
+  if (banner && now <= banner.until) bannersWaiting.push(b);
+  else banner = Object.assign({ until: now + BANNER_MS }, b);
+}
+
+// ============================================================
 // CREATURES
 // ============================================================
 // Offline there is nobody to vouch for what a meeting earns, so anything
@@ -1788,11 +1944,13 @@ function potionCount() {
   return n;
 }
 
-// "about 320 m to the north-east": where world point (x, y) is from the character, in real meters
-function whereFromHere(x, y) {
+// "about 320 m to the north-east": where world point (x, y) is from the character, in real meters.
+// With short, in as few words as will do: "320 m north-east".
+function whereFromHere(x, y, short) {
   const m = metersBetween(charPos.x, charPos.y, x, y);
   const dir = DIR_WORDS[((Math.round(Math.atan2(m.east, m.north) / (Math.PI / 4)) % 8) + 8) % 8];
-  return `about ${Math.max(10, Math.round(m.dist / 10) * 10)} m to the ${dir}`;
+  const meters = Math.max(10, Math.round(m.dist / 10) * 10);
+  return short ? `${meters} m ${dir}` : `about ${meters} m to the ${dir}`;
 }
 
 // The creature being met says the next thing it knows. A place it names
@@ -1870,6 +2028,7 @@ function meet(view, challenge) {
   meeting = { id: c.id, name, title: capitalize(name), mood: view.mood, level: c.level,
     text: CreatureGen.lineFor(c, t), isNew, canTalk: CreatureGen.canTalk(c, t), canFight: CreatureGen.canFight(c, t),
     canHeal: CreatureGen.canHeal(c, t), canTrade: CreatureGen.canTrade(c),
+    errand: errandFrom(c), asked: false,   // the errand it has for the player, if any, and whether it has told of it yet
     knows: null, told: 0, challenge, fight: null, closedIn: false, foeHealth: 0, round: [] };
   // A creature that comes up while the player is reading the map or looking through their pack is not to be missed
   closeMap();
@@ -1889,7 +2048,7 @@ function leaveMeeting() {
   meeting = null;
   if (!m.challenge) return;
   passed.set(m.id, Date.now() + PASS_MS);
-  const damage = Combat.ignoreHit(m.level, player.health);
+  const damage = Combat.ignoreHit(m.level, player.health, Items.gear(pack));
   if (damage > 0) {
     showBlows(m.id, [{ by: 'creature', damage }], null);
     banner = { text: `The ${m.name} catches you as you go`, until: performance.now() + HINT_MS };
@@ -1939,6 +2098,13 @@ function blowText(e) {
   if (e.by === 'player') {
     return e.kind === 'strike' ? `You strike for ${e.damage}.`
       : e.kind === 'counter' ? `Wide open! You strike for ${e.damage}.` : `You jab back for ${e.damage}.`;
+  }
+  // With armor that took some of the blow, the line says so, in fewer words to leave room for it
+  if (e.stopped) {
+    const armor = ` Armor stops ${e.stopped}.`;
+    if (e.kind === 'parting') return `Caught for ${e.damage} as you go.` + armor;
+    if (e.guarded) return (e.kind === 'heavy' ? `You block and take ${e.damage}.` : `You guard and take ${e.damage}.`) + armor;
+    return (e.kind === 'heavy' ? `Heavy blow lands for ${e.damage}.` : `You are hit for ${e.damage}.`) + armor;
   }
   if (e.kind === 'parting') return e.damage ? `You are caught for ${e.damage} as you go.` : 'You get away clean.';
   if (e.guarded) return e.kind === 'heavy' ? `You block the heavy blow and take ${e.damage}.` : `You guard and take only ${e.damage}.`;
@@ -2105,6 +2271,7 @@ function handleTap(px, py) {
       if (on(b.leave)) leaveMeeting();
       else if (meeting.canTrade && on(b.act)) openTrade();
       else if (meeting.canHeal && hurt() && on(b.act)) receiveHealing();
+      else if (meeting.errand && on(b.act)) errandTalk();
       else if (meeting.canTalk && on(b.act)) talk();
       else if (meeting.canFight && !player.out && on(b.act)) startFight();
       return;   // anywhere else on the panel does nothing, so a near miss does not close it
@@ -2359,6 +2526,18 @@ function drawMap(now) {
   }
   // The place somebody told the player about
   if (lead && !discovered.has(lead.id)) drawMapSite(g, lead, toX(lead.x), toY(lead.y), false);
+  // The place the player's errand leads to, with a ring around it whether
+  // the player has found it or not. The place is drawn over the ring, so
+  // that its name stays readable.
+  if (errand) {
+    const to = Errands.target(errand), x = toX(to.x), y = toY(to.y);
+    g.beginPath();
+    g.arc(x, y, 15, 0, Math.PI * 2);
+    g.lineWidth = 2.5;
+    g.strokeStyle = MAP_ERRAND;
+    g.stroke();
+    drawMapSite(g, to, x, y, discovered.has(to.id));
+  }
 
   // The character, standing on the spot it is at
   if (charPos) {
@@ -2508,7 +2687,13 @@ function drawPackPreview() {
 // What an item does, to go on the end of a line about it: ", strike +3"
 function itemDoes(item) {
   return item.kind === 'weapon' ? ', strike +' + item.power
+    : item.kind === 'armor' ? ', armor +' + item.power
     : item.kind === 'potion' ? ', gives back ' + item.power + ' health' : '';
+}
+
+// How a thing in use is marked in a list: " in hand", " on arm", " worn"
+function usingMark(item) {
+  return item.kind === 'weapon' ? ' in hand' : item.wear && item.wear.slot === 'shield' ? ' on arm' : ' worn';
 }
 
 // What an item is and does, in a line: "Weight 3, worth 60 gold, strike +3"
@@ -2518,12 +2703,13 @@ function itemLine(item) {
 
 // The picture of an item for the list. Clothing is shown as its own sprite,
 // seen from the front: for a hat the part of the frame a head is in, for
-// anything else the part below the top of the head.
+// anything else the part below the top of the head. Armor has a picture of
+// its own, as a weapon has.
 const GARMENT_CROP = { x: 0, y: 8, w: 24, h: 24 };
 function itemPicture(item) {
   const canvas = document.createElement('canvas');
   let path = 'item/' + item.id + '.png', crop = { x: 0, y: 0, w: ICON_PX, h: ICON_PX }, scale = 3;
-  if (item.wear) {
+  if (item.kind === 'clothing') {
     path = charGen ? charGen.sheets(character, { [item.wear.slot]: item.wear.sprite }).map(s => s.path).filter(f => f.endsWith('/' + item.wear.sprite + '.png'))[0] : null;
     const part = item.wear.slot === 'hat' ? HEAD_CROP : GARMENT_CROP;
     crop = { x: CHAR_W + part.x, y: FRONT_ROW * CHAR_H + part.y, w: part.w, h: part.h };
@@ -2549,18 +2735,75 @@ function packChanged(looks) {
   showPack();
 }
 
-// The lines beside the character: gold, load, what is in hand, and health.
+// The lines beside the character: gold, load, what is in hand, armor, and health.
 // Health comes back as the player walks, so this is done every frame while
 // the pack is open; a line is only touched when what it says has changed.
 function showPackTop() {
-  const max = maxHealth(), weapon = Items.get(pack.wield);
+  const max = maxHealth(), weapon = Items.get(pack.wield), armor = Items.gear(pack).armor;
   const lines = [
     [packUi.gold, 'Gold: ' + pack.gold],
     [packUi.load, 'Carrying ' + Items.load(pack) + ' of ' + Items.CARRY],
     [packUi.using, (weapon ? 'In hand: ' + weapon.name + ' (strike +' + weapon.power + ')' : 'In hand: nothing') +
+      (armor ? '. Armor +' + armor : '') +
       '. Health ' + Math.floor(player.health) + '/' + max + (player.out ? ', knocked out.' : '.')],
   ];
   for (const [el, text] of lines) if (el.textContent !== text) el.textContent = text;
+}
+
+// The row for the errand the player is on, which heads the list: what is to
+// be done now, and under a tap a button to give it up, which has to be
+// tapped twice
+const ERRAND_ROW = '(errand)';   // stands in packUi.picked and packUi.sure where an item's id would
+function errandRow() {
+  const picked = packUi.picked === ERRAND_ROW;
+  const row = document.createElement('div');
+  row.className = 'row on' + (picked ? ' picked' : '');
+  row.addEventListener('click', () => {
+    clearTimeout(packUi.sureTimer);
+    packUi.sure = null;
+    packUi.picked = picked ? null : ERRAND_ROW;
+    showPack();
+  });
+  const pic = document.createElement('div');
+  pic.className = 'pic';
+  pic.appendChild(itemPicture({ id: 'errand', kind: 'errand' }));
+  const what = document.createElement('div');
+  what.className = 'what';
+  const name = document.createElement('b');
+  name.textContent = 'Errand for ' + errand.from.name;
+  what.appendChild(name);
+  const line = document.createElement('small');
+  line.textContent = Errands.task(errand);
+  what.appendChild(line);
+  row.appendChild(pic);
+  row.appendChild(what);
+  if (!picked) return row;
+
+  const acts = document.createElement('div');
+  acts.className = 'acts';
+  const quit = document.createElement('button');
+  quit.type = 'button';
+  const sure = packUi.sure === ERRAND_ROW;
+  quit.textContent = sure ? 'Sure? Tap again' : 'Give up';
+  if (sure) quit.className = 'sure';
+  quit.addEventListener('click', e => {
+    e.stopPropagation();
+    clearTimeout(packUi.sureTimer);
+    if (packUi.sure !== ERRAND_ROW) {
+      // First tap: ask, and forget the question again if no second tap comes
+      packUi.sure = ERRAND_ROW;
+      packUi.sureTimer = setTimeout(() => { packUi.sure = null; if (packUi.open) showPack(); }, DROP_SURE_MS);
+      showPack();
+      return;
+    }
+    packUi.sure = null;
+    packUi.picked = null;
+    giveUpErrand();
+    showPack();
+  });
+  acts.appendChild(quit);
+  row.appendChild(acts);
+  return row;
 }
 
 // List what the pack holds. A tap on a thing shows its buttons: the one that
@@ -2572,6 +2815,7 @@ function showPack() {
   packUi.list.textContent = '';
   const entries = Items.contents(pack);
   if (!entries.length) {
+    if (errand) packUi.list.appendChild(errandRow());
     const empty = document.createElement('div');
     empty.className = 'empty';
     empty.textContent = 'Your pack is empty. Beaten creatures leave things behind, caves and villages hold something for whoever first walks in, ' +
@@ -2583,6 +2827,7 @@ function showPack() {
   hint.className = 'hint';
   hint.textContent = 'Tap a thing to use it or drop it.';
   packUi.list.appendChild(hint);
+  if (errand) packUi.list.appendChild(errandRow());
   for (const { item, count, using } of entries) {
     const picked = packUi.picked === item.id;
     const row = document.createElement('div');
@@ -2604,7 +2849,7 @@ function showPack() {
     if (count > 1) what.appendChild(document.createTextNode(' x' + count));
     if (using) {
       const mark = document.createElement('i');
-      mark.textContent = item.kind === 'weapon' ? ' in hand' : ' worn';
+      mark.textContent = usingMark(item);
       what.appendChild(mark);
     }
     const line = document.createElement('small');
@@ -2627,7 +2872,8 @@ function showPack() {
       act.disabled = !hurt();
       act.addEventListener('click', e => { e.stopPropagation(); drinkPotion(item.id); packChanged(false); });
     } else {
-      act.textContent = using ? 'Take off' : 'Wear';
+      const shield = item.wear.slot === 'shield';
+      act.textContent = using ? (shield ? 'Put away' : 'Take off') : (shield ? 'Take up' : 'Wear');
       act.addEventListener('click', e => {
         e.stopPropagation();
         if (using) Items.takeOff(pack, item.id); else Items.wear(pack, item.id);
@@ -2853,7 +3099,7 @@ function showTrade() {
     }
     for (const { item, count, using } of entries) {
       const pays = Items.offer(item.id), picked = tradeUi.picked === item.id;
-      const row = tradeRow(item, count > 1 ? ' x' + count : '', using ? (item.kind === 'weapon' ? ' in hand' : ' worn') : '', pays,
+      const row = tradeRow(item, count > 1 ? ' x' + count : '', using ? usingMark(item) : '', pays,
         (picked ? ' picked' : '') + (using ? ' on' : ''));
       tradeUi.list.appendChild(row);
       if (!picked) continue;
@@ -3151,7 +3397,7 @@ function drawCompass(vw, vh) {
   ctx.fillText(targetSite.site.name, x + 62, y + 24, foundLeft - 8 - (x + 62));
   ctx.font = '12px monospace';
   ctx.fillStyle = '#aaf';
-  ctx.fillText(`${targetSite.lead ? 'lead: ' : ''}${targetSite.site.type}, ${Math.round(targetSite.dist)} m ${dir}`,
+  ctx.fillText(`${targetSite.errand ? 'errand: ' : targetSite.lead ? 'lead: ' : ''}${targetSite.site.type}, ${Math.round(targetSite.dist)} m ${dir}`,
     x + 62, y + 44, textRight - (x + 62));
   ctx.textAlign = 'right';
   ctx.fillText(found, textRight, y + 24);
@@ -3159,8 +3405,9 @@ function drawCompass(vw, vh) {
 
 // "Discovered ..." message near the top of the screen for a few seconds
 function drawBanner(vw) {
+  if (banner && performance.now() > banner.until) banner = null;
+  if (!banner && bannersWaiting.length) banner = Object.assign({ until: performance.now() + BANNER_MS }, bannersWaiting.shift());
   if (!banner) return;
-  if (performance.now() > banner.until) { banner = null; return; }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   // A banner may have a second, smaller line under the first (banner.sub): what was got, or why not
@@ -3245,6 +3492,7 @@ function drawMeeting(vw, vh) {
   drawMeetButton(buttons.leave, 'Leave');
   if (meeting.canTrade) drawMeetButton(buttons.act, 'Trade');
   else if (meeting.canHeal && hurt()) drawMeetButton(buttons.act, 'Heal');
+  else if (meeting.errand) drawMeetButton(buttons.act, meeting.asked ? 'Accept' : 'Errand');
   else if (meeting.canTalk) drawMeetButton(buttons.act, 'Talk');
   else if (fightOffered) drawMeetButton(buttons.act, 'Fight');
 
@@ -3660,11 +3908,13 @@ function render() {
       drawCreature(view.c, view.pos, a.entry, a.img,
         foot.x + (dart ? dart.x * PX_PER_TILE : 0), foot.y - (dart ? dart.y * PX_PER_TILE : 0), nowMs,
         dart, flashing(view.c.id, fxNow));
-      // Coins over the head of a merchant, so it can be told from its neighbors
-      const coins = CreatureGen.canTrade(view.c) ? itemImage('gold') : null;
-      if (coins) {
+      // Over the head, so that it can be told from its neighbors: coins for a
+      // merchant, a scroll for a villager who has an errand for the player
+      const mark = CreatureGen.canTrade(view.c) ? itemImage('gold')
+        : !view.out && errandFrom(view.c) ? itemImage('errand') : null;
+      if (mark) {
         const top = foot.y - creatureArt.formats[a.entry.format].frameHeight * SCALE;
-        ctx.drawImage(coins, Math.round(foot.x - MERCHANT_MARK / 2), Math.round(top - MERCHANT_MARK + 2), MERCHANT_MARK, MERCHANT_MARK);
+        ctx.drawImage(mark, Math.round(foot.x - HEAD_MARK / 2), Math.round(top - HEAD_MARK + 2), HEAD_MARK, HEAD_MARK);
       }
       ctx.globalAlpha = 1;
     }

@@ -11,7 +11,8 @@
  *   drink:  get health back, and take the creature's hit in full.
  *
  * What the player is using counts too: a weapon in hand adds its power to
- * every strike (see items.js).
+ * every strike, and armor takes its protection off every hit that lands on
+ * the player (see items.js).
  *
  * Everything that happens follows from a seed and the list of choices made.
  * There is no clock and nothing is rolled at the moment of play, so a fight
@@ -53,6 +54,7 @@ const GUARD_COUNTER = 1;        // and after guarding a heavy blow
 const PARTING_SHARE = 0.5;      // share of a usual hit taken when backing off
 const IGNORE_SHARE = 0.5;       // share of a usual hit taken for walking away from a creature that came to fight
 const SPREAD = 0.15;            // every hit varies this much either side of its usual size
+const ARMOR_MOST = 0.5;         // armor never takes more than this share off a hit, however much of it is worn
 
 const XP_PER_CREATURE_LEVEL = 10;  // a win gives this times (creature level + 1)
 const XP_NEXT_PER_LEVEL = 40;      // going up a level takes this times the current level
@@ -118,25 +120,33 @@ function fightSeed(creatureSeed, second) {
 }
 
 // What the things a player is using add, from whatever was given for them:
-// { power }, the wielded weapon's, a whole number and never less than nothing
+// { power, armor }, the wielded weapon's power and the protection of the
+// armor worn, each a whole number and never less than nothing
 function gearOf(gear) {
-  const power = gear && typeof gear.power === 'number' && gear.power > 0 ? Math.floor(gear.power) : 0;
-  return { power };
+  const whole = (n) => typeof n === 'number' && n > 0 ? Math.floor(n) : 0;
+  return { power: whole(gear && gear.power), armor: whole(gear && gear.armor) };
+}
+
+// What a hit of `damage` takes from a player wearing armor worth `armor`: the
+// armor takes its protection off, but never more than ARMOR_MOST of the hit,
+// so a hit always costs something
+function through(damage, armor) {
+  return damage - Math.min(armor, Math.floor(damage * ARMOR_MOST));
 }
 
 // Begin a fight. playerHealth is what the player has left, a whole number.
-// gear is what the player is using, as items.js gives it: { power }. Left
-// out, the player fights with bare hands.
+// gear is what the player is using, as items.js gives it: { power, armor }.
+// Left out, the player fights with bare hands and no armor.
 // Returns the state that step() moves on:
-//   { seed, round, player: { level, health, max, strike, power }, creature: { level, health, max, damage },
+//   { seed, round, player: { level, health, max, strike, power, armor }, creature: { level, health, max, damage },
 //     intent: 'attack' | 'heavy' | null, over: null | 'won' | 'lost' | 'left', choices: [] }
-// strike already has the weapon's power in it.
+// strike already has the weapon's power in it. armor is what comes off each hit on the player.
 function start(seed, playerLevel, playerHealth, creatureLevel, gear) {
   const p = playerStats(playerLevel), c = creatureStats(creatureLevel), g = gearOf(gear);
   return {
     seed, round: 0,
     player: { level: playerLevel, health: Math.max(1, Math.min(Math.floor(playerHealth), p.health)), max: p.health,
-      strike: p.strike + g.power, power: g.power },
+      strike: p.strike + g.power, power: g.power, armor: g.armor },
     creature: { level: creatureLevel, health: c.health, max: c.health, damage: c.damage },
     intent: intentAt(seed, 0),
     over: null,
@@ -158,6 +168,7 @@ function drinkOf(choice) {
 
 // Play one round. Changes `state` and returns what happened, in order, as a list of
 //   { by: 'player' | 'creature', kind, damage, guarded }
+// A creature's hit also has `stopped`, the part of it the player's armor took.
 // kind is 'strike', 'jab', 'counter' or 'drink' for the player and 'attack',
 // 'heavy' or 'parting' for the creature. guarded is true for a creature's hit
 // that the player took on their guard. A drink does no damage; it has
@@ -179,17 +190,19 @@ function step(state, choice) {
     if (c.health <= 0) state.over = 'won';
   };
   const creatureHits = (kind, share, guarded) => {
-    const damage = Math.min(p.health, amount(c.damage * share * cv));
+    const full = amount(c.damage * share * cv), landed = through(full, p.armor);
+    const damage = Math.min(p.health, landed);
     p.health -= damage;
-    events.push({ by: 'creature', kind, damage, guarded });
+    events.push({ by: 'creature', kind, damage, guarded, stopped: full - landed });
     if (p.health <= 0) state.over = 'lost';
   };
 
   if (choice === 'back') {
     // Backing off always works: the parting hit never takes the last of the player's health
-    const damage = Math.min(p.health - 1, amount(c.damage * PARTING_SHARE * cv));
+    const full = amount(c.damage * PARTING_SHARE * cv), landed = through(full, p.armor);
+    const damage = Math.min(p.health - 1, landed);
     p.health -= damage;
-    events.push({ by: 'creature', kind: 'parting', damage, guarded: false });
+    events.push({ by: 'creature', kind: 'parting', damage, guarded: false, stopped: full - landed });
     state.over = 'left';
   } else if (choice === 'strike') {
     playerHits('strike', 1);
@@ -229,9 +242,11 @@ function intentLine(state, name) {
 }
 
 // What walking away from a creature that came to fight costs: one small hit,
-// which never takes the last of the player's health
-function ignoreHit(creatureLevel, playerHealth) {
-  return Math.max(0, Math.min(Math.floor(playerHealth) - 1, amount(creatureStats(creatureLevel).damage * IGNORE_SHARE)));
+// which never takes the last of the player's health. gear is what the player
+// is using, as for start(): armor takes its protection off this hit too.
+function ignoreHit(creatureLevel, playerHealth, gear) {
+  const landed = through(amount(creatureStats(creatureLevel).damage * IGNORE_SHARE), gearOf(gear).armor);
+  return Math.max(0, Math.min(Math.floor(playerHealth) - 1, landed));
 }
 
 // ============================================================
@@ -258,7 +273,7 @@ function award(level, xp, creatureLevel) {
 const Combat = {
   playerStats, creatureStats, beyond, fightSeed, start, step, replay, drink, drinkOf, intentAt, intentLine, ignoreHit,
   xpFor, xpToNext, award,
-  CHOICES, INTENT_LINES, HEAVY_CHANCE, BEYOND,
+  CHOICES, INTENT_LINES, HEAVY_CHANCE, BEYOND, ARMOR_MOST,
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = Combat;

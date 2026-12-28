@@ -2002,6 +2002,28 @@
       ],
       "matchSkinTone": false,
       "optional": true
+    },
+    "armor": {
+      "path": "armor",
+      "sprites": [
+        {
+          "file": "armor-chain.png",
+          "type": "armor",
+          "label": "Armor Chain"
+        },
+        {
+          "file": "armor-leather.png",
+          "type": "armor",
+          "label": "Armor Leather"
+        },
+        {
+          "file": "armor-plate.png",
+          "type": "armor",
+          "label": "Armor Plate"
+        }
+      ],
+      "matchSkinTone": false,
+      "optional": true
     }
   }
 }

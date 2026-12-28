@@ -36,7 +36,8 @@ Last checked against the repository: 2026-12-27.
 
 - **Files:**
   - `client/sprites/creature/small/` (23 files): small creatures
-  - `client/sprites/item/` (11 files): pictures of the things a player carries
+  - `client/sprites/item/` (18 files): pictures of the things a player carries,
+    and of an errand
   - `client/prototype/tiles/Floor.png`, `Ground0.png`, `Hill0.png`, `Tree0.png`,
     `Wall.png`: terrain sheets
 - **Author:** DragonDePlatino. Palette by DawnBringer.
@@ -48,15 +49,17 @@ Last checked against the repository: 2026-12-27.
     `tools/build_creatures.py`. The pixels are unchanged. The file names
     (rat, wolf and so on) are ours; the pack does not name its sprites.
   - Item pictures: each one was cut out of the pack's `Items` sheets
-    (`ShortWep`, `MedWep`, `LongWep`, `Potion`, `Money`, `Chest0`) and put in a
-    file of its own, by `tools/build_item_icons.py`. The pixels are unchanged.
-    The file names (sword, potion and so on), and which picture stands for
-    which item, are ours.
+    (`ShortWep`, `MedWep`, `LongWep`, `Shield`, `Armor`, `Hat`, `Potion`,
+    `Money`, `Chest0`, `Scroll`) and put in a file of its own, by
+    `tools/build_item_icons.py`. The pixels are unchanged. The file names
+    (sword, chainmail, potion and so on), and which picture stands for which
+    item, are ours.
   - Terrain sheets: none.
 - **Used for:** the small creatures are drawn by the prototype as the small,
   common creatures of the world. The item pictures are shown in the
-  prototype's pack screen, as the coins and potions lying on the ground, and
-  beside the gold and load counts. The terrain sheets are not drawn by the game
+  prototype's pack and trade screens, as the coins and potions lying on the
+  ground, beside the gold and load counts, and (the scroll) over the head of
+  a villager who has an errand to give. The terrain sheets are not drawn by the game
   (the prototype stopped using them on 2026-12-22); they can still be browsed
   in `client/prototype/tileviewer.html`.
 - **Author's request:** the pack's README asks anyone who uses the tileset to
@@ -143,6 +146,26 @@ Not third-party work. Listed so that nobody goes looking for a source.
   outline color of the wooden ones is the one the Cabbit canes use.
 - **Used for:** the weapon in the hand of the player's character in the
   prototype.
+
+### Body armor and shields
+
+- **Files:**
+  - `client/sprites/armor/` (3 files): `armor-chain.png`, `armor-leather.png`,
+    `armor-plate.png`, the body armor as worn
+  - `client/sprites/shield/` (2 files): `iron-shield.png`, `wooden-shield.png`,
+    the shields as carried
+- **Made by:** `tools/make_armor.py`. The shields are drawn pixel by pixel from
+  small pictures written in the script itself, and no third-party art goes into
+  them. The body armor is painted by the script onto the shape of the slim
+  bodies of the Cabbit Bases Collection (CC0, credited above): where a body
+  has its outline the armor gets an outline, and where it has skin the armor
+  gets its metal or leather. Only the shape is taken from the bodies; the
+  colors and patterns are the script's. Where a shield sits in each frame was
+  read off the same bodies.
+- **Used for:** the armor and shield worn by the player's character in the
+  prototype. The helmet a character wears is `helmet-001.png` of the Cabbit
+  Art Collection, and the small pictures of armor in the pack and trade
+  screens are from DawnLike; both are credited above.
 
 ---
 

@@ -655,6 +655,7 @@ function create(world) {
 
   return {
     near,
+    residents: siteResidents,
     positionAt,
     react,
     knows,

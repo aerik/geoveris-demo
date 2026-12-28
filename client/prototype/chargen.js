@@ -167,7 +167,7 @@ const BEARD_STYLES = [
 const SAME_STYLE = { 'hair-long-007': 'hair-long-005' };          // a style no longer offered -> the one it is the same as
 const STYLED = { hair: HAIR_STYLES, beard: BEARD_STYLES };        // slot -> its styles
 const STYLE_LAYERS = ['hair', 'clothing'];                        // manifest layers the style sprites are in
-const WORN_LAYERS = ['clothing', 'dress', 'hat'];                 // manifest layers the clothes are in
+const WORN_LAYERS = ['clothing', 'dress', 'hat', 'armor'];        // manifest layers the clothes and the body armor are in
 const COLOR_OF = { hair: 'hairColor', beard: 'beardColor' };      // slot -> the slot that holds its color
 
 // Recoloring. A sprite with this few shades of hair or fewer is flat, with no
@@ -292,9 +292,12 @@ function create(manifest) {
   }
 
   // Every sprite that can be worn, by its name, whether or not a new character
-  // may choose it. Clothing found in the world (see items.js) is among these.
+  // may choose it. Clothing and body armor found in the world (see items.js) are among these.
   const wearable = {};
-  for (const layer of WORN_LAYERS) for (const s of layers[layer].sprites) wearable[idOf(s.file)] = pathOf(layer, s.file);
+  for (const layer of WORN_LAYERS) {
+    if (!layers[layer]) continue;   // a manifest from before there was armor has no such layer
+    for (const s of layers[layer].sprites) wearable[idOf(s.file)] = pathOf(layer, s.file);
+  }
 
   const find = (list, id) => { for (const o of list) if (o.id === id) return o; return null; };
 
