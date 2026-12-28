@@ -58,16 +58,25 @@ const S_ROLL = 80, S_PICK = 81, S_X = 82, S_Y = 83, S_SEED = 84, S_VARIANT = 85,
       S_MOOD = 100, S_LINE = 101, S_TALK = 102, S_CHAT = 103, S_MERCHANT = 104, S_LEVEL = 105;
 
 // Level: what is at stake in meeting a creature, whatever its attitude. A
-// trader with rare goods is as high as a monster with rare loot. For now it
-// comes only from where the creature lives: the emptier the place, the higher.
-// A place has a level, and those who live in a village or a cave are of it.
-// A wild creature is of that level or up to LEVEL_SPREAD below, each as
-// likely, so that a player finds something between the nuisances and the
-// strongest a place holds. Nuisances are the small stuff found everywhere and
-// are always level 0.
+// trader with rare goods is as high as a monster with rare loot.
+// The ground has a level. At a village it is VILLAGE_LEVEL, and it is one
+// more for every LEVEL_STEP tiles from the center of the nearest village, up
+// to what the place allows: the emptier the place, the higher (MAX_LEVEL
+// minus its population). So every place has a low end around its villages,
+// wherever a player starts, and how wild it gets away from them follows the
+// population.
+// Villagers are of the level of their village, and those who live in a cave
+// are of the level of the ground there. A merchant is of the level its place
+// allows, however near a village it stands: its goods are what is at stake.
+// A wild creature is of the level of its ground or up to LEVEL_SPREAD below,
+// each as likely, so that a player finds something between the nuisances and
+// the strongest a place holds. Nuisances are the small stuff found everywhere
+// and are always level 0.
 const MAX_POP = 15;           // highest population value in the geodata
 const MAX_LEVEL = MAX_POP;    // so levels run 0 to 15
-const LEVEL_SPREAD = 4;       // a wild creature is at most this many levels below the level of its place
+const VILLAGE_LEVEL = 1;      // the level of the ground at a village
+const LEVEL_STEP = 20;        // tiles from the center of the nearest village for one level more
+const LEVEL_SPREAD = 4;       // a wild creature is at most this many levels below the level of its ground
 
 // Reacting to the player, in tiles and seconds
 const NOTICE = 7;             // a creature reacts when the player comes within this distance
@@ -362,18 +371,19 @@ function moveOf(art) {
   return MOVES[MOVE_OF[art] || (art.indexOf('group:') === 0 ? 'person' : 'small')];
 }
 
-// The level of a wild creature that is not a nuisance, in a place of level
-// placeLevel. It is never below 1, unless the place itself is level 0.
+// The level of a wild creature that is not a nuisance, on ground of level
+// placeLevel. It is never below 1, unless the ground itself is level 0.
 function wildLevel(placeLevel, seed) {
   const below = Math.floor(hash(seed, 0, S_LEVEL) * (LEVEL_SPREAD + 1));
   return Math.max(Math.min(placeLevel, 1), placeLevel - below);
 }
 
-function makeCreature(id, art, kind, x, y, seed, variant, site, pop) {
+// placeLevel: the level of the ground at its home, or for a merchant the level its place allows
+function makeCreature(id, art, kind, x, y, seed, variant, site, placeLevel) {
   const move = moveOf(art);
   return {
     id, art, kind,
-    level: kind === 'nuisance' ? 0 : site ? MAX_LEVEL - pop : wildLevel(MAX_LEVEL - pop, seed),
+    level: kind === 'nuisance' ? 0 : site ? placeLevel : wildLevel(placeLevel, seed),
     x, y,                               // home tile
     variant,                            // 0-255, picks the person within a group
     seed,                               // integer; drives this creature's wandering
@@ -405,6 +415,25 @@ function create(world) {
     const i = (y - ky * C) * C + (x - kx * C);
     const fam = chunk.fam[i];
     return { water: fam === FAM_DEEP || fam === FAM_WATER, ter: chunk.ter[i], pop: chunk.pop[i] };
+  }
+
+  // The level of the ground at tile (x, y), where the population is `pop`, or
+  // undefined if the geodata needed to know the villages around has not loaded yet
+  function groundLevel(x, y, pop) {
+    const top = MAX_LEVEL - pop;
+    if (top <= VILLAGE_LEVEL) return top;
+    const far = (top - VILLAGE_LEVEL) * LEVEL_STEP;   // a village this far away or further changes nothing
+    const g = WG.SITE_GRID;
+    let nearest = far * far;                          // the square of the distance to the nearest village
+    for (let gy = Math.floor((y - far) / g); gy <= Math.floor((y + far) / g); gy++)
+      for (let gx = Math.floor((x - far) / g); gx <= Math.floor((x + far) / g); gx++) {
+        const site = world.siteAt(gx, gy);
+        if (site === undefined) return undefined;
+        if (!site || site.type !== 'village') continue;
+        const d = (site.x - x) * (site.x - x) + (site.y - y) * (site.y - y);
+        if (d < nearest) nearest = d;
+      }
+    return Math.min(top, VILLAGE_LEVEL + Math.floor(Math.sqrt(nearest) / LEVEL_STEP));
   }
 
   // The wild creature of spawn square (gx, gy): a creature, null if the square
@@ -440,10 +469,12 @@ function create(world) {
           options = list.filter(e => here.pop >= e[1] && here.pop <= e[2] && fits(e[0])).map(e => e[0]);
         }
         if (options.length) {
+          const level = kind === 'nuisance' ? 0 : groundLevel(x, y, here.pop);
+          if (level === undefined) return undefined;
           let art = options[Math.floor(hash(gx, gy, S_PICK) * options.length)];
           if (kind === 'nuisance' && hash(gx, gy, S_RARE) * PLATINO_ODDS < 1) art = 'platino';
           creature = makeCreature('c:' + key, art, kind, x, y,
-            Math.floor(hash(gx, gy, S_SEED) * 0x7fffffff), Math.floor(hash(gx, gy, S_VARIANT) * 256), null, here.pop);
+            Math.floor(hash(gx, gy, S_SEED) * 0x7fffffff), Math.floor(hash(gx, gy, S_VARIANT) * 256), null, level);
         }
       }
     }
@@ -466,24 +497,32 @@ function create(world) {
     return true;
   }
 
-  // The merchant of the village in site grid square (sx, sy)
-  function merchantOf(site, sx, sy) {
+  // The merchant of the village in site grid square (sx, sy), where the population is `pop`
+  function merchantOf(site, sx, sy, pop) {
     const art = MERCHANT_ART[Math.floor(hash(sx, sy, S_MERCHANT) * MERCHANT_ART.length)];
     const seed = Math.floor(hash(sx + 1, sy, S_MERCHANT) * 0x7fffffff);
-    const center = ground(site.x, site.y);
     const c = makeCreature('s:' + site.id + ':m', art, 'friendly', site.x + MERCHANT_SPOT.dx, site.y + MERCHANT_SPOT.dy,
-      seed, seed % 256, site, center ? center.pop : 0);
+      seed, seed % 256, site, MAX_LEVEL - pop);
     c.role = 'merchant';
     c.radius = 0;   // it keeps to its spot
     return c;
   }
 
-  // The people or creatures living at a site, and for a village its merchant, who is the last of them
+  // The people or creatures living at a site, and for a village its merchant,
+  // who is the last of them. Nobody, for now, while the geodata needed to know
+  // their level has not loaded: that answer is not kept, so they are there
+  // once it has.
   function siteResidents(site) {
     if (residents.has(site.id)) return residents.get(site.id);
     const def = RESIDENTS[site.type];
     const list = [];
     if (def) {
+      const center = ground(site.x, site.y);
+      if (!center) return [];
+      // At a village the ground is VILLAGE_LEVEL, or lower if the place allows less
+      const level = site.type === 'village' ? Math.min(MAX_LEVEL - center.pop, VILLAGE_LEVEL)
+        : groundLevel(site.x, site.y, center.pop);
+      if (level === undefined) return [];
       const parts = site.id.split(',');
       const sx = parseInt(parts[0], 10), sy = parseInt(parts[1], 10);
       const count = def.count[0] + Math.floor(hash(sx, sy, S_RES_COUNT) * (def.count[1] - def.count[0] + 1));
@@ -491,9 +530,7 @@ function create(world) {
       for (let n = 0; n < count; n++) {
         const art = def.art[Math.floor(hash(sx * 31 + n, sy, S_RES_PICK) * def.art.length)];
         const seed = Math.floor(hash(sx * 31 + n, sy, S_RES_SEED) * 0x7fffffff);
-        const center = ground(site.x, site.y);
-        const c = makeCreature('s:' + site.id + ':' + n, art, def.kind, site.x, site.y, seed, seed % 256, site,
-          center ? center.pop : 0);
+        const c = makeCreature('s:' + site.id + ':' + n, art, def.kind, site.x, site.y, seed, seed % 256, site, level);
         // A home spot inside the clearing; a few tries to find free ground
         for (let t = 0; t < 8; t++) {
           const x = site.x + Math.floor((hash(sx * 31 + n, sy * 8 + t, S_RES_X) * 2 - 1) * reach);
@@ -501,7 +538,7 @@ function create(world) {
           if ((x !== site.x || y !== site.y) && canStand(c, x, y)) { c.x = x; c.y = y; list.push(c); break; }
         }
       }
-      if (site.type === 'village') list.push(merchantOf(site, sx, sy));
+      if (site.type === 'village') list.push(merchantOf(site, sx, sy, center.pop));
     }
     residents.set(site.id, list);
     if (residents.size > MAX_CELLS) residents.delete(residents.keys().next().value);
@@ -668,6 +705,7 @@ function create(world) {
   return {
     near,
     residents: siteResidents,
+    groundLevel,
     positionAt,
     react,
     knows,
@@ -677,7 +715,7 @@ function create(world) {
 
 const CreatureGen = {
   create, chances, moodAt, lineFor, nameOf, nameFor, isPerson, canTalk, canFight, canHeal, canTrade,
-  MOODS, MOOD_ODDS, TEMPERAMENT, NAMES, LINES, MAX_LEVEL, LEVEL_SPREAD, wildLevel, NOTICE, KEEP, GREET, CLOSE, CALM, ROAM,
+  MOODS, MOOD_ODDS, TEMPERAMENT, NAMES, LINES, MAX_LEVEL, VILLAGE_LEVEL, LEVEL_STEP, LEVEL_SPREAD, wildLevel, NOTICE, KEEP, GREET, CLOSE, CALM, ROAM,
   SPAWN_GRID, SPAWNS, FRIENDLY_ANYWHERE, RESIDENTS, MERCHANT_ART, TERRAIN_GROUP, MOVES, AQUATIC, ALL_ART, PLATINO_ODDS,
 };
 
