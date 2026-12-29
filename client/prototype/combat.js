@@ -9,6 +9,8 @@
  *   back:   leave the fight. It always works and costs one parting hit.
  * A player who carries a healing potion has a fourth choice:
  *   drink:  get health back, and take the creature's hit in full.
+ * A creature that was hiding and is flushed out by a search strikes first: one
+ * usual hit before the player has any choice (an ambush).
  *
  * What the player is using counts too: a weapon in hand adds its power to
  * every strike, and armor takes its protection off every hit that lands on
@@ -16,8 +18,8 @@
  *
  * Everything that happens follows from a seed and the list of choices made.
  * There is no clock and nothing is rolled at the moment of play, so a fight
- * can be replayed from { seed, levels, health, gear, choices } and must come
- * out the same. That is what would let a server check a fight it did not watch.
+ * can be replayed from { seed, levels, health, gear, ambush, choices } and must
+ * come out the same. That is what would let a server check a fight it did not watch.
  *
  * This file has no drawing code. The page shows the fight; this says what happens.
  *
@@ -41,9 +43,14 @@ const hash = WG.hash;
 const PLAYER_HEALTH_BASE = 20, PLAYER_HEALTH_PER_LEVEL = 6;
 const PLAYER_STRIKE_BASE = 3, PLAYER_STRIKE_PER_LEVEL = 1.5;
 
-// A creature, by its level (0 to 15, see creaturegen.js)
-const CREATURE_HEALTH_BASE = 8, CREATURE_HEALTH_PER_LEVEL = 4;
-const CREATURE_DAMAGE_BASE = 2, CREATURE_DAMAGE_PER_LEVEL = 1.2;
+// A creature, by its level (0 to 15, see creaturegen.js). Tuned on 2026-12-28
+// so that a win over a creature of the player's own level costs a player with
+// the gear of that level about a third of their health, one two levels up
+// about six tenths, and one three levels up can win. Before that (health 8 + 4
+// a level, damage 2 + 1.2 a level) such a player lost a tenth to their equal
+// and never lost to anything within three levels.
+const CREATURE_HEALTH_BASE = 8, CREATURE_HEALTH_PER_LEVEL = 7;
+const CREATURE_DAMAGE_BASE = 1, CREATURE_DAMAGE_PER_LEVEL = 1.8;
 
 const HEAVY_CHANCE = 0.3;       // share of rounds in which the creature winds up a heavy blow
 const HEAVY_FACTOR = 2;         // a heavy blow does this many times the usual damage
@@ -56,12 +63,17 @@ const IGNORE_SHARE = 0.5;       // share of a usual hit taken for walking away f
 const SPREAD = 0.15;            // every hit varies this much either side of its usual size
 const ARMOR_MOST = 0.5;         // armor never takes more than this share off a hit, however much of it is worn
 
-const XP_PER_CREATURE_LEVEL = 10;  // a win gives this times (creature level + 1)
+const XP_PER_CREATURE_LEVEL = 10;  // a win gives this times (creature level + 1) ...
+// ... times this, by how many levels the creature is below the player: none or
+// one, all of it; then less; five or more, XP_LEAST. Without it pests alone
+// took a player past everything that lives near a village.
+const XP_SHARE_BELOW = [1, 1, 0.75, 0.5, 0.25];
+const XP_LEAST = 1;
 const XP_NEXT = 20;                // going up from level n takes this times n times (n + 1): 40, 120, 240, 400 ...
-const BEYOND = 4;               // a creature this many levels above the player is called out as far beyond them
+const BEYOND = 3;               // a creature this many levels above the player is called out as far beyond them
 
-// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 105)
-const S_FIGHT = 110, S_INTENT = 111, S_PLAYER = 112, S_CREATURE = 113, S_INTENT_LINE = 114;
+// Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 106)
+const S_FIGHT = 110, S_INTENT = 111, S_PLAYER = 112, S_CREATURE = 113, S_INTENT_LINE = 114, S_AMBUSH = 115;
 
 const CHOICES = ['strike', 'guard', 'back'];
 const DRINK = 'drink:';         // a fourth choice is this followed by the health the potion gives back, as in 'drink:10'
@@ -141,7 +153,24 @@ function through(damage, armor) {
 //   { seed, round, player: { level, health, max, strike, power, armor }, creature: { level, health, max, damage },
 //     intent: 'attack' | 'heavy' | null, over: null | 'won' | 'lost' | 'left', choices: [] }
 // strike already has the weapon's power in it. armor is what comes off each hit on the player.
-function start(seed, playerLevel, playerHealth, creatureLevel, gear) {
+// With ambush, the creature strikes first (asked for by the user, 2026-12-28,
+// for a creature that a search flushes out): one usual hit lands before round
+// 0. Armor takes its part, and like a parting hit it never takes the last of
+// the player's health. The state then has ambush: true and opening, that hit
+// as step() would report it, with kind 'ambush'.
+function start(seed, playerLevel, playerHealth, creatureLevel, gear, ambush) {
+  const state = begin(seed, playerLevel, playerHealth, creatureLevel, gear);
+  if (ambush) {
+    const p = state.player;
+    const full = amount(state.creature.damage * spread(seed, 0, S_AMBUSH)), landed = through(full, p.armor);
+    const damage = Math.max(0, Math.min(p.health - 1, landed));
+    p.health -= damage;
+    state.ambush = true;
+    state.opening = { by: 'creature', kind: 'ambush', damage, guarded: false, stopped: full - landed };
+  }
+  return state;
+}
+function begin(seed, playerLevel, playerHealth, creatureLevel, gear) {
   const p = playerStats(playerLevel), c = creatureStats(creatureLevel), g = gearOf(gear);
   return {
     seed, round: 0,
@@ -226,8 +255,8 @@ function step(state, choice) {
 
 // The whole of a fight from its beginning and the choices made in it. Returns
 // the state it ends in. This is what a server would run to check a fight.
-function replay(seed, playerLevel, playerHealth, creatureLevel, choices, gear) {
-  const state = start(seed, playerLevel, playerHealth, creatureLevel, gear);
+function replay(seed, playerLevel, playerHealth, creatureLevel, choices, gear, ambush) {
+  const state = start(seed, playerLevel, playerHealth, creatureLevel, gear, ambush);
   for (const choice of choices) {
     if (state.over) break;
     step(state, choice);
@@ -252,16 +281,25 @@ function ignoreHit(creatureLevel, playerHealth, gear) {
 // ============================================================
 // EXPERIENCE
 // ============================================================
-function xpFor(creatureLevel) { return XP_PER_CREATURE_LEVEL * (creatureLevel + 1); }
+// What a win over a creature gives. With playerLevel, what it gives that
+// player, which is less for a creature well below them; without, all of it.
+function xpFor(creatureLevel, playerLevel) {
+  const full = XP_PER_CREATURE_LEVEL * (creatureLevel + 1);
+  if (playerLevel === undefined) return full;
+  const below = playerLevel - creatureLevel;
+  if (below <= 0) return full;
+  return Math.max(XP_LEAST, Math.floor(full * (XP_SHARE_BELOW[below] || 0)));
+}
 
 // What going up from `level` takes. It is as much as 2 x level wins over
 // creatures of the player's own level, so each level takes longer than the last.
+// Wins over creatures well below the player count for less (see xpFor).
 function xpToNext(level) { return XP_NEXT * level * (level + 1); }
 
 // A player at `level` with `xp` toward the next one beats a creature.
 // Returns { level, xp, gained, levelsUp }.
 function award(level, xp, creatureLevel) {
-  const gained = xpFor(creatureLevel);
+  const gained = xpFor(creatureLevel, level);
   let levelsUp = 0;
   xp += gained;
   while (xp >= xpToNext(level)) {
@@ -275,7 +313,7 @@ function award(level, xp, creatureLevel) {
 const Combat = {
   playerStats, creatureStats, beyond, fightSeed, start, step, replay, drink, drinkOf, intentAt, intentLine, ignoreHit,
   xpFor, xpToNext, award,
-  CHOICES, INTENT_LINES, HEAVY_CHANCE, BEYOND, ARMOR_MOST,
+  CHOICES, INTENT_LINES, HEAVY_CHANCE, BEYOND, ARMOR_MOST, XP_SHARE_BELOW,
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = Combat;

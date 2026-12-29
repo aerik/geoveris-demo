@@ -441,7 +441,7 @@ const SPOTS_KEY = 'geoveris.spots';    // localStorage key for the hiding places
 const SPOT_SCAN_MS = 500;       // how often the list of hiding places nearby is refreshed
 const SPOT_MARGIN = 2;          // tiles beyond the screen edge to look for them
 const SPOT_NOTICE_MS = 4000;    // how long the line that says a hiding place is near stays up
-const TWINKLE_MS = 1800;        // from one flare of a star on a hiding place to its next
+const TWINKLE_MS = 1200;        // from one flare of a star on a hiding place to its next (1800 until 2026-12-28; the user asked for it 50% faster)
 const TWINKLE_ON = 0.45;        // share of that time the star shows. A hiding place has three, a third of the time apart, so one always shows.
 const TWINKLE_STARS = [[-4, -5], [4, -2], [-1, 2]];   // where its stars are, in pixels of the tile art from the middle of the tile
 const TWINKLE_ARM = 1;          // pixels of the tile art a star's arms reach at its brightest. With 2 the stars were "a little too obvious" (user, 2026-12-28).
@@ -1893,6 +1893,9 @@ function searchSpot() {
     creatureViews.push(view);
     meet(view, false);
     meeting.text = Spots.flushText(spot, meeting.name);
+    // It does not wait to be met: it attacks at once, and strikes first (user, 2026-12-28)
+    startFight(true);
+    if (meeting.fight) meeting.round = [meeting.text, blowText(meeting.fight.opening)];
   } else {
     banner = { text: 'Searched the ' + Spots.nameOf(spot), sub: Spots.emptyText(spot), until: now + BANNER_MS };
   }
@@ -2409,13 +2412,16 @@ function leaveMeeting() {
 // FIGHTING
 // combat.js decides what happens; this shows it and keeps the player's side.
 // ============================================================
-function startFight() {
+// Begin the fight with the creature being met. With ambush the creature
+// strikes first: a creature flushed out of its hiding place by a search.
+function startFight(ambush) {
   const view = creatureViews.find(v => v.c.id === meeting.id);
   if (!view || player.out || !meeting.canFight) return;
   const seed = Combat.fightSeed(view.c.seed, Math.floor(Date.now() / 1000));
-  meeting.fight = Combat.start(seed, player.level, player.health, view.c.level, Items.gear(pack));
+  meeting.fight = Combat.start(seed, player.level, player.health, view.c.level, Items.gear(pack), !!ambush);
   meeting.foeHealth = meeting.fight.creature.health;
   meeting.round = [];
+  if (meeting.fight.opening) showBlows(meeting.id, [meeting.fight.opening], null);   // the blow is seen to land, as any other
 }
 
 // The player's choice for the coming round: 'strike', 'guard' or 'back'.
@@ -2445,6 +2451,7 @@ function drinkInFight() {
 // One line for one blow of a round
 function blowText(e) {
   if (e.kind === 'drink') return `You drink, and ${e.healed} health comes back.`;
+  if (e.kind === 'ambush') return `It strikes first, for ${e.damage}.` + (e.stopped ? ` Armor stops ${e.stopped}.` : '');
   if (e.by === 'player') {
     return e.kind === 'strike' ? `You strike for ${e.damage}.`
       : e.kind === 'counter' ? `Wide open! You strike for ${e.damage}.` : `You jab back for ${e.damage}.`;

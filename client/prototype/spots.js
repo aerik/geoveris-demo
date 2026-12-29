@@ -85,31 +85,37 @@ const TALL_AT = WG.DECOR_KEYS.map(key => KIND_OF[key] === 'tree' || KIND_OF[key]
 //   at      where something was, for "Found ..." and "... was hiding ..."
 //   near    where a glint is, for the line that says a hiding place is near: short, it is a heading
 //   look    what catches the eye, before it is searched
+//   heard   what gives a creature in it away, HEARD_SHARE of the times one is there
 //   empty   what is there when it holds nothing
 const KINDS = {
   bush: {
     name: 'bush', at: 'in the bush', near: 'in a bush',
     look: ['Something glints among the leaves.', 'The twigs are bent, as if something had been pushed in.'],
+    heard: ['You hear a rustling among the leaves.', 'The leaves shake, though there is no wind.'],
     empty: ['Nothing but leaves and a spider web.', 'A bird flies up. There is nothing else.'],
   },
   rock: {
     name: 'rock', at: 'under the rock', near: 'under a rock',
     look: ['Something glints in a crack under the rock.', 'The earth at the foot of the rock has been dug at.'],
+    heard: ['You hear a scratching under the rock.', 'Something shifts in the crack under the rock.'],
     empty: ['Only damp earth and a few beetles.', 'The crack is empty.'],
   },
   stones: {
     name: 'heap of stones', at: 'among the stones', near: 'among some stones',
     look: ['Something glints between the stones.', 'The stones look as if someone had stacked them.'],
+    heard: ['You hear a scratching between the stones.', 'A stone shifts, though nothing touched it.'],
     empty: ['Stones, and under them more stones.', 'Nothing but a startled lizard.'],
   },
   deadTree: {
     name: 'dead tree', at: 'in the dead tree', near: 'in a dead tree',
     look: ['Something glints in the hollow of the trunk.', 'There is a hollow in the trunk, big enough to hide in.'],
+    heard: ['You hear a rustling in the hollow of the trunk.', 'Something stirs in the hollow of the trunk.'],
     empty: ['The hollow holds only dry leaves.', 'Rotten wood, and nothing more.'],
   },
   tree: {
     name: 'tree', at: 'at the foot of the tree', near: 'by a tree',
     look: ['Something glints among the roots.', 'The earth between the roots has been dug at.'],
+    heard: ['You hear a rustling among the roots.', 'Something stirs among the roots.'],
     empty: ['Roots and earth, and nothing more.', 'Only an old bird nest, fallen from above.'],
   },
 };
@@ -129,11 +135,27 @@ function lineOf(spot, list, n) {
 // What a hiding place is called: "bush", "heap of stones"
 function nameOf(spot) { return KINDS[spot.kind].name; }
 
-// What the player is told when one comes within reach: "A glint in a bush"
-function noticeText(spot) { return 'A glint ' + KINDS[spot.kind].near; }
+// What the player is told when one comes within reach: "A glint in a bush",
+// "Something odd under a rock". It is a heading, so of the ways to begin it
+// only those that keep it to NOTICE_MOST letters are used for a hiding place;
+// which of them, its seed says. The first fits every kind.
+const NOTICES = ['A glint', 'A glimmer', 'Something odd', 'Something peculiar', 'You notice something'];
+const NOTICE_MOST = 34;
+function noticeText(spot) {
+  const near = KINDS[spot.kind].near;
+  const fit = NOTICES.filter(begin => begin.length + 1 + near.length <= NOTICE_MOST);
+  return lineOf(spot, fit, 4) + ' ' + near;
+}
 
-// What is seen of it before it is searched
-function lookText(spot) { return lineOf(spot, KINDS[spot.kind].look, 0); }
+// What is seen of it before it is searched. A creature that hides in it gives
+// itself away HEARD_SHARE of the time (asked for by the user, 2026-12-28, to
+// even out that such a creature strikes first): then the line is one of the
+// kind's heard lines, which are said of nothing else.
+const HEARD_SHARE = 0.5;
+function heard(spot) { return holds(spot) === 'creature' && hash(spot.seed, 2, S_LINE) < HEARD_SHARE; }
+function lookText(spot) {
+  return heard(spot) ? lineOf(spot, KINDS[spot.kind].heard, 3) : lineOf(spot, KINDS[spot.kind].look, 0);
+}
 
 // What is said when it holds nothing
 function emptyText(spot) { return lineOf(spot, KINDS[spot.kind].empty, 1); }
@@ -302,7 +324,7 @@ function create(world, creatures) {
 }
 
 const Spots = {
-  create, holds, nameOf, noticeText, lookText, emptyText, foundText, fullText, flushText,
+  create, holds, heard, HEARD_SHARE, NOTICES, NOTICE_MOST, nameOf, noticeText, lookText, emptyText, foundText, fullText, flushText,
   KINDS, KIND_OF, HOLDS, VERSION, SPOT_GRID, SPOT_CHANCE, SITE_CLEARANCE,
 };
 
