@@ -47,6 +47,7 @@ const FRIENDLY_CHANCE = 0.30;   // times population / 15
 const STAY_HOME = 0.3;        // share of wander periods a creature spends going back to its home spot
 const MAX_TRAVEL = 0.8;       // a walk takes at most this share of a period, so it always arrives
 const SITE_CLEARANCE = 2;     // tiles; wild creatures keep this far outside a site's clearing
+const LURKER_PEST = 0.5;      // share of creatures flushed out of hiding that are pests, where hostile ones live too (user, 2026-12-28)
 
 // One small creature in this many is drawn as Platino, the hidden sprite the
 // DawnLike author asks every game using the pack to include. See CREDITS.md.
@@ -55,7 +56,7 @@ const PLATINO_ODDS = 1000;
 // Hash channels (worldgen.js uses numbers below 80 and 999)
 const S_ROLL = 80, S_PICK = 81, S_X = 82, S_Y = 83, S_SEED = 84, S_VARIANT = 85, S_RARE = 86,
       S_WANDER = 90, S_RES_COUNT = 95, S_RES_PICK = 96, S_RES_X = 97, S_RES_Y = 98, S_RES_SEED = 99,
-      S_MOOD = 100, S_LINE = 101, S_TALK = 102, S_CHAT = 103, S_MERCHANT = 104, S_LEVEL = 105;
+      S_MOOD = 100, S_LINE = 101, S_TALK = 102, S_CHAT = 103, S_MERCHANT = 104, S_LEVEL = 105, S_LURK = 106;
 
 // Level: what is at stake in meeting a creature, whatever its attitude. A
 // trader with rare goods is as high as a monster with rare loot.
@@ -319,9 +320,11 @@ function canFight(c, t) {
 }
 
 // The mood of a creature on the day that holds time t (seconds). A merchant
-// is at its trade every day, so it is always friendly.
+// is at its trade every day, so it is always friendly. A creature that has
+// been flushed out of its hiding place is aggressive, whatever its kind is like.
 function moodAt(c, t) {
   if (c.role === 'merchant') return 'friendly';
+  if (c.role === 'lurker') return 'aggressive';
   const day = Math.floor(t / DAY_SECS);
   if (c._moodDay !== day) {
     const odds = MOOD_ODDS[TEMPERAMENT[c.art] || KIND_TEMPERAMENT[c.kind]];
@@ -391,7 +394,7 @@ function makeCreature(id, art, kind, x, y, seed, variant, site, placeLevel) {
     phase: (seed % 1000) / 1000 * move.period,   // so creatures do not all set off at once
     aquatic: AQUATIC.indexOf(art) >= 0,
     site: site || null,                 // the site it lives at, if any
-    role: null,                         // 'merchant' for a village's merchant; otherwise null
+    role: null,                         // 'merchant' for a village's merchant, 'lurker' for a creature flushed out of hiding; otherwise null
     _k: null, _from: null, _to: null,   // cache of the current walk
     _moodDay: null, _mood: null,        // cache of the day's mood
   };
@@ -505,6 +508,30 @@ function create(world) {
       seed, seed % 256, site, MAX_LEVEL - pop);
     c.role = 'merchant';
     c.radius = 0;   // it keeps to its spot
+    return c;
+  }
+
+  // The creature that was hiding at tile (x, y) and has been flushed out (see
+  // spots.js): most often one of the hostile kinds that live on that ground,
+  // otherwise one of its pests. Null where nothing of the land can hide
+  // (water), or undefined if the geodata there has not loaded yet. `id` names
+  // it, `seed` is the hiding place's for the day, and placeLevel is the level
+  // of the ground there, as groundLevel() gives it or lower. It wanders
+  // around the place it hid in, as a wild creature does around its home.
+  function lurker(id, x, y, seed, placeLevel) {
+    const here = ground(x, y);
+    if (!here) return undefined;
+    if (here.water) return null;
+    const table = SPAWNS[TERRAIN_GROUP[here.ter]];
+    const onLand = (art) => AQUATIC.indexOf(art) < 0;
+    const hostile = table.hostile.filter(e => here.pop >= e[1] && here.pop <= e[2] && onLand(e[0])).map(e => e[0]);
+    const pests = table.nuisance.filter(onLand);
+    const pest = !hostile.length || (pests.length > 0 && hash(seed, 0, S_LURK) < LURKER_PEST);
+    const options = pest ? pests : hostile;
+    if (!options.length) return null;
+    const art = options[Math.floor(hash(seed, 1, S_LURK) * options.length)];
+    const c = makeCreature(id, art, pest ? 'nuisance' : 'hostile', x, y, seed, Math.floor(hash(seed, 2, S_LURK) * 256), null, placeLevel);
+    c.role = 'lurker';
     return c;
   }
 
@@ -705,6 +732,7 @@ function create(world) {
   return {
     near,
     residents: siteResidents,
+    lurker,
     groundLevel,
     positionAt,
     react,
@@ -716,6 +744,7 @@ function create(world) {
 const CreatureGen = {
   create, chances, moodAt, lineFor, nameOf, nameFor, isPerson, canTalk, canFight, canHeal, canTrade,
   MOODS, MOOD_ODDS, TEMPERAMENT, NAMES, LINES, MAX_LEVEL, VILLAGE_LEVEL, LEVEL_STEP, LEVEL_SPREAD, wildLevel, NOTICE, KEEP, GREET, CLOSE, CALM, ROAM,
+  LURKER_PEST,
   SPAWN_GRID, SPAWNS, FRIENDLY_ANYWHERE, RESIDENTS, MERCHANT_ART, TERRAIN_GROUP, MOVES, AQUATIC, ALL_ART, PLATINO_ODDS,
 };
 

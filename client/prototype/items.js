@@ -3,14 +3,18 @@
  *
  * Says what there is to carry, what a pack holds and what can be done with
  * it, and what is found where: what a beaten creature leaves behind, what a
- * place holds for the one who reaches it, and the odd thing lying on the
- * ground. It also says what a village's merchant has for sale on a given day,
- * and what buying and selling cost and pay.
+ * place holds for the one who reaches it, the odd thing lying on the ground,
+ * and what is hidden in a rock or a bush (which rock or bush is for spots.js
+ * to say). It also says what a village's merchant has for sale on a given
+ * day, and what buying and selling cost and pay.
  *
  * Every item has a kind, a weight, a value and a power:
  *   kind    'weapon', 'armor', 'potion' or 'clothing'. It decides what power
  *           means and what can be done with the item.
- *   weight  what it adds to the load. A pack carries at most CARRY.
+ *   weight  what it adds to the load, in units of 4 oz (a quarter of a
+ *           pound), which is what a healing potion weighs. How much a pack
+ *           carries depends on the level of the player who bears it: see
+ *           carry().
  *   value   what it is worth, in gold.
  *   power   weapon:   added to the player's strike while it is wielded
  *           armor:    its protection: taken off every hit that lands on the
@@ -27,6 +31,8 @@
  * A pack is plain data, so it can be saved as it is:
  *   { v, gold, items: { id: how many }, wield: id or null, wear: { slot: id } }
  * What is wielded or worn stays in the pack and counts toward its weight.
+ * A pack does not know whose it is, so whatever puts something into one is
+ * told the most it may weigh: `carry`, which is carry(the player's level).
  *
  * Like the world and the creatures, what is found is a pure function of
  * where, when and which fight, so that a server can work out the same finds.
@@ -55,7 +61,8 @@ const hash = WG.hash;
 // Every number here is a first guess, to be tuned by playing.
 // ============================================================
 const VERSION = 1;
-const CARRY = 20;               // the most weight a pack holds
+const CARRY = 300;              // the most weight the pack of a level 1 player holds, in units of 4 oz: 75 lb
+const CARRY_PER_LEVEL = 10;     // and this much more for every level above the first
 const KINDS = ['weapon', 'armor', 'potion', 'clothing'];   // also the order a pack is listed in
 
 // What a beaten creature leaves, by its level (0 to 15, see creaturegen.js)
@@ -84,13 +91,19 @@ const CAVE_LEVELS_UP = 2;            // and an item picked as for a creature thi
 // Things lying on the ground. The world is cut into squares, and on any one
 // day some squares hold one find. The next day they are somewhere else.
 const FIND_GRID = 24;           // tiles along each side of a square
-const FIND_CHANCE = 0.3;        // share of squares that hold something on a given day
+const FIND_CHANCE = 0.15;       // share of squares that hold something on a given day (halved by the user, 2026-12-28)
 const FIND_MARGIN = 2;          // tiles a find keeps from the edge of its square
 const FIND_ONE_COIN = 0.55;     // share of finds that are a single gold piece
 const FIND_COINS = 0.35;        // share that are a few: 2 up to FIND_COINS_MAX
 const FIND_COINS_MAX = 5;
 const FIND_ITEM = 'potion';     // the rest are one of these
 const DAY_SECS = 86400;
+
+// What is hidden in a rock, a bush or a tree (see spots.js): gold, half as
+// much as a creature of the level of that ground would leave, or one thing
+// picked as for such a creature
+const HIDDEN_GOLD_SHARE = 0.5;  // share of hidden things that are gold
+const HIDDEN_GOLD_PART = 2;     // hidden gold is what such a creature leaves, divided by this
 
 // Trade. A merchant asks what a thing is worth and pays a share of that. Its
 // shelf holds every potion it can get, and a few weapons and pieces of armor
@@ -106,7 +119,7 @@ const STOCK_COUNT = { weapon: 2, armor: 2, clothing: 2 };   // how many of each 
 
 // Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 105, combat.js 110 to 114)
 const S_DROP = 120, S_SITE_FIND = 121, S_FIND = 122, S_FIND_X = 123, S_FIND_Y = 124, S_FIND_WHAT = 125,
-      S_STOCK = 126;
+      S_STOCK = 126, S_HIDDEN = 127;
 
 // ============================================================
 // WHAT THERE IS
@@ -122,34 +135,34 @@ const over = (sprite) => ({ slot: 'over', sprite });
 const shield = (sprite) => ({ slot: 'shield', sprite });
 
 const LIST = [
-  { id: 'club',          name: 'Club',                  kind: 'weapon',   weight: 3, value: 8,   power: 1 },
-  { id: 'dagger',        name: 'Dagger',                kind: 'weapon',   weight: 1, value: 15,  power: 1 },
-  { id: 'staff',         name: 'Staff',                 kind: 'weapon',   weight: 3, value: 40,  power: 2 },
-  { id: 'spear',         name: 'Spear',                 kind: 'weapon',   weight: 4, value: 50,  power: 3 },
-  { id: 'sword',         name: 'Sword',                 kind: 'weapon',   weight: 3, value: 60,  power: 3 },
-  { id: 'axe',           name: 'Axe',                   kind: 'weapon',   weight: 5, value: 80,  power: 4 },
+  { id: 'club',          name: 'Club',                  kind: 'weapon',   weight: 10,  value: 8,   power: 1 },
+  { id: 'dagger',        name: 'Dagger',                kind: 'weapon',   weight: 4,   value: 15,  power: 1 },
+  { id: 'staff',         name: 'Staff',                 kind: 'weapon',   weight: 16,  value: 40,  power: 2 },
+  { id: 'spear',         name: 'Spear',                 kind: 'weapon',   weight: 16,  value: 50,  power: 3 },
+  { id: 'sword',         name: 'Sword',                 kind: 'weapon',   weight: 10,  value: 60,  power: 3 },
+  { id: 'axe',           name: 'Axe',                   kind: 'weapon',   weight: 12,  value: 80,  power: 4 },
 
-  { id: 'wooden-shield', name: 'Wooden shield',         kind: 'armor',    weight: 3, value: 35,  power: 1, wear: shield('wooden-shield') },
-  { id: 'leather-armor', name: 'Leather armor',         kind: 'armor',    weight: 3, value: 45,  power: 1, wear: over('armor-leather') },
-  { id: 'iron-helmet',   name: 'Iron helmet',           kind: 'armor',    weight: 2, value: 50,  power: 1, wear: hat('helmet-001') },
-  { id: 'iron-shield',   name: 'Iron shield',           kind: 'armor',    weight: 5, value: 100, power: 2, wear: shield('iron-shield') },
-  { id: 'chainmail',     name: 'Chainmail',             kind: 'armor',    weight: 6, value: 110, power: 2, wear: over('armor-chain') },
-  { id: 'plate-armor',   name: 'Plate armor',           kind: 'armor',    weight: 9, value: 220, power: 3, wear: over('armor-plate') },
+  { id: 'wooden-shield', name: 'Wooden shield',         kind: 'armor',    weight: 32,  value: 35,  power: 1, wear: shield('wooden-shield') },
+  { id: 'leather-armor', name: 'Leather armor',         kind: 'armor',    weight: 36,  value: 45,  power: 1, wear: over('armor-leather') },
+  { id: 'iron-helmet',   name: 'Iron helmet',           kind: 'armor',    weight: 16,  value: 50,  power: 1, wear: hat('helmet-001') },
+  { id: 'iron-shield',   name: 'Iron shield',           kind: 'armor',    weight: 40,  value: 100, power: 2, wear: shield('iron-shield') },
+  { id: 'chainmail',     name: 'Chainmail',             kind: 'armor',    weight: 100, value: 110, power: 2, wear: over('armor-chain') },
+  { id: 'plate-armor',   name: 'Plate armor',           kind: 'armor',    weight: 200, value: 220, power: 3, wear: over('armor-plate') },
 
-  { id: 'potion',        name: 'Healing potion',        kind: 'potion',   weight: 1, value: 20,  power: 10 },
-  { id: 'potion-strong', name: 'Strong healing potion', kind: 'potion',   weight: 1, value: 60,  power: 25 },
+  { id: 'potion',        name: 'Healing potion',        kind: 'potion',   weight: 1,   value: 20,  power: 10 },
+  { id: 'potion-strong', name: 'Strong healing potion', kind: 'potion',   weight: 1,   value: 60,  power: 25 },
 
-  { id: 'cook-hat',          name: "Cook's hat",         kind: 'clothing', weight: 1, value: 12,  power: 0, wear: hat('hat-001') },
-  { id: 'beret',             name: 'Violet beret',       kind: 'clothing', weight: 1, value: 18,  power: 0, wear: hat('hat-006-violet') },
-  { id: 'jester-cap',        name: "Jester's cap",       kind: 'clothing', weight: 1, value: 25,  power: 0, wear: hat('jester_hat-001') },
-  { id: 'wizard-hat-violet', name: 'Violet wizard hat',  kind: 'clothing', weight: 1, value: 30,  power: 0, wear: hat('hat-007-violet') },
-  { id: 'wizard-hat-red',    name: 'Red wizard hat',     kind: 'clothing', weight: 1, value: 30,  power: 0, wear: hat('hat-009-red') },
-  { id: 'mage-robes',        name: "Mage's robes",       kind: 'clothing', weight: 2, value: 90,  power: 0, wear: outfit('outfit-009-violet-red') },
-  { id: 'vestments',         name: "Cleric's vestments", kind: 'clothing', weight: 2, value: 100, power: 0, wear: outfit('outfit-cleric-m-001') },
-  { id: 'tuxedo',            name: 'Tuxedo',             kind: 'clothing', weight: 2, value: 150, power: 0, wear: outfit('tuxedo-001-black') },
-  { id: 'gold-crown',        name: 'Gold crown',         kind: 'clothing', weight: 1, value: 180, power: 0, wear: hat('crown-002') },
-  { id: 'royal-robes',       name: 'Royal robes',        kind: 'clothing', weight: 3, value: 200, power: 0, wear: outfit('robes-001') },
-  { id: 'jeweled-crown',     name: 'Jeweled crown',      kind: 'clothing', weight: 1, value: 240, power: 0, wear: hat('crown-001') },
+  { id: 'cook-hat',          name: "Cook's hat",         kind: 'clothing', weight: 1,   value: 12,  power: 0, wear: hat('hat-001') },
+  { id: 'beret',             name: 'Violet beret',       kind: 'clothing', weight: 1,   value: 18,  power: 0, wear: hat('hat-006-violet') },
+  { id: 'jester-cap',        name: "Jester's cap",       kind: 'clothing', weight: 1,   value: 25,  power: 0, wear: hat('jester_hat-001') },
+  { id: 'wizard-hat-violet', name: 'Violet wizard hat',  kind: 'clothing', weight: 1,   value: 30,  power: 0, wear: hat('hat-007-violet') },
+  { id: 'wizard-hat-red',    name: 'Red wizard hat',     kind: 'clothing', weight: 1,   value: 30,  power: 0, wear: hat('hat-009-red') },
+  { id: 'mage-robes',        name: "Mage's robes",       kind: 'clothing', weight: 10,  value: 90,  power: 0, wear: outfit('outfit-009-violet-red') },
+  { id: 'vestments',         name: "Cleric's vestments", kind: 'clothing', weight: 12,  value: 100, power: 0, wear: outfit('outfit-cleric-m-001') },
+  { id: 'tuxedo',            name: 'Tuxedo',             kind: 'clothing', weight: 12,  value: 150, power: 0, wear: outfit('tuxedo-001-black') },
+  { id: 'gold-crown',        name: 'Gold crown',         kind: 'clothing', weight: 8,   value: 180, power: 0, wear: hat('crown-002') },
+  { id: 'royal-robes',       name: 'Royal robes',        kind: 'clothing', weight: 20,  value: 200, power: 0, wear: outfit('robes-001') },
+  { id: 'jeweled-crown',     name: 'Jeweled crown',      kind: 'clothing', weight: 10,  value: 240, power: 0, wear: hat('crown-001') },
 ];
 
 const BY_ID = {};
@@ -200,16 +213,28 @@ function load(pack) {
   return weight;
 }
 
-// How many more of an item the pack has room for
-function room(pack, id) {
-  const item = get(id);
-  if (!item) return 0;
-  return Math.max(0, Math.floor((CARRY - load(pack)) / item.weight));
+// The most weight the pack of a player of this level holds. A player starts
+// at level 1; anything lower or unusable counts as that.
+function carry(level) {
+  const l = Math.floor(level);
+  return CARRY + CARRY_PER_LEVEL * (l >= 1 ? l - 1 : 0);
 }
 
-// Put up to n of an item in the pack. Returns how many went in.
-function add(pack, id, n) {
-  const fit = Math.min(n === undefined ? 1 : Math.max(0, Math.floor(n)), room(pack, id));
+// The limit a caller gave, as a number that can be used: a level 1 player's if it gave none
+function limit(carry) {
+  return typeof carry === 'number' && carry === carry ? carry : CARRY;
+}
+
+// How many more of an item a pack that may weigh `carry` has room for
+function room(pack, id, carry) {
+  const item = get(id);
+  if (!item) return 0;
+  return Math.max(0, Math.floor((limit(carry) - load(pack)) / item.weight));
+}
+
+// Put up to n of an item in a pack that may weigh `carry`. Returns how many went in.
+function add(pack, id, n, carry) {
+  const fit = Math.min(n === undefined ? 1 : Math.max(0, Math.floor(n)), room(pack, id, carry));
   if (fit > 0) pack.items[id] = count(pack, id) + fit;
   return fit;
 }
@@ -305,20 +330,21 @@ function contents(pack) {
   return list.sort((a, b) => KINDS.indexOf(a.item.kind) - KINDS.indexOf(b.item.kind) || b.item.value - a.item.value);
 }
 
-// Put a find ({ gold, items: [id, ...] }) in the pack. The gold always goes
-// in. Returns { gold, taken: [id, ...], left: [id, ...] }: left is what there was no room for.
-function take(pack, find) {
+// Put a find ({ gold, items: [id, ...] }) in a pack that may weigh `carry`.
+// The gold always goes in. Returns { gold, taken: [id, ...], left: [id, ...] }:
+// left is what there was no room for.
+function take(pack, find, carry) {
   const taken = [], left = [];
   pack.gold = Math.min(pack.gold + find.gold, 0x7fffffff);
-  for (const id of find.items) (add(pack, id, 1) ? taken : left).push(id);
+  for (const id of find.items) (add(pack, id, 1, carry) ? taken : left).push(id);
   return { gold: find.gold, taken, left };
 }
 
-// True if the pack has room for every item of a find together
-function fits(pack, find) {
+// True if a pack that may weigh `carry` has room for every item of a find together
+function fits(pack, find, carry) {
   let weight = load(pack);
   for (const id of find.items) weight += BY_ID[id].weight;
-  return weight <= CARRY;
+  return weight <= limit(carry);
 }
 
 // ============================================================
@@ -358,6 +384,19 @@ function drop(seed, level) {
   else gold = DROP_GOLD_BASE * (l + 1) + Math.floor(r(1) * (DROP_GOLD_SPREAD * (l + 1) + 1));
   const chance = l === 0 ? DROP_ITEM_PEST_CHANCE : Math.min(DROP_ITEM_MAX, DROP_ITEM_BASE + DROP_ITEM_PER_LEVEL * l);
   return { gold, items: r(2) < chance ? [pick(l, r(3))] : [] };
+}
+
+// What is hidden in a hiding place (see spots.js) on ground of this level:
+// { gold, items: [id, ...] }. It is gold or one thing, never both and never
+// nothing. `seed` is the hiding place's for the day, so everyone who searches
+// it finds the same.
+function hidden(seed, level) {
+  const l = clampLevel(level);
+  const r = (n) => hash(seed, n, S_HIDDEN);
+  if (r(0) >= HIDDEN_GOLD_SHARE) return { gold: 0, items: [pick(l, r(2))] };
+  const gold = l === 0 ? 1 + Math.floor(r(1) * DROP_GOLD_PEST_MAX)
+    : DROP_GOLD_BASE * (l + 1) + Math.floor(r(1) * (DROP_GOLD_SPREAD * (l + 1) + 1));
+  return { gold: Math.max(1, Math.floor(gold / HIDDEN_GOLD_PART)), items: [] };
 }
 
 // What the place in site grid square (gx, gy) holds for the player who first
@@ -476,20 +515,22 @@ function stock(gx, gy, level, day) {
     BY_ID[y].value - BY_ID[x].value || LIST.indexOf(BY_ID[x]) - LIST.indexOf(BY_ID[y]));
 }
 
-// Why the owner of a pack cannot buy an item: 'gold' if they have too little,
-// 'room' if it is too heavy for what they already carry, or null if they can
-function cannotBuy(pack, id) {
+// Why the owner of a pack that may weigh `carry` cannot buy an item: 'gold'
+// if they have too little, 'room' if it is too heavy for what they already
+// carry, or null if they can
+function cannotBuy(pack, id, carry) {
   const item = get(id);
   if (!item || pack.gold < item.value) return 'gold';
-  return room(pack, id) < 1 ? 'room' : null;
+  return room(pack, id, carry) < 1 ? 'room' : null;
 }
 
-// Buy one of an item from a merchant whose stock is `selling` (see stock).
-// Returns true if it was bought: it has to be on the shelf, paid for and carried.
-function buy(pack, id, selling) {
-  if (selling.indexOf(id) < 0 || cannotBuy(pack, id)) return false;
+// Buy one of an item from a merchant whose stock is `selling` (see stock),
+// for a pack that may weigh `carry`. Returns true if it was bought: it has to
+// be on the shelf, paid for and carried.
+function buy(pack, id, selling, carry) {
+  if (selling.indexOf(id) < 0 || cannotBuy(pack, id, carry)) return false;
   pack.gold -= price(id);
-  add(pack, id, 1);
+  add(pack, id, 1, carry);
   return true;
 }
 
@@ -503,10 +544,10 @@ function sell(pack, id) {
 }
 
 const Items = {
-  get, emptyPack, clean, count, load, room, add, remove, wield, wear, takeOff, using, gear, wearing, potionFor,
-  contents, take, fits, pick, drop, siteFind, dayOf, findAt, findsNear,
+  get, emptyPack, clean, count, load, carry, room, add, remove, wield, wear, takeOff, using, gear, wearing, potionFor,
+  contents, take, fits, pick, drop, hidden, siteFind, dayOf, findAt, findsNear,
   price, offer, stock, cannotBuy, buy, sell,
-  LIST, KINDS, CARRY, FIND_GRID, VERSION,
+  LIST, KINDS, CARRY, CARRY_PER_LEVEL, FIND_GRID, VERSION,
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = Items;

@@ -24,8 +24,8 @@ canvas {
   pointer-events: none;
   z-index: 10;
   line-height: 1.25;
-  /* Never under the player's box at the top right: that box is 112 wide, and 4 from the edge, as this is */
-  max-width: calc(100vw - 124px);
+  /* Never under the player's box at the top right: that box is 128 wide (HUD_W), and 4 from the edge, as this is */
+  max-width: calc(100vw - 140px);
 }
 #about, #remake {
   position: fixed;
@@ -72,8 +72,8 @@ canvas {
   cursor: pointer;
 }
 
-/* What the player carries, and the screen for trading with a merchant. Each covers the game. */
-#pack, #trade {
+/* What the player carries, the screen for trading with a merchant, and the one for what lies on the ground. Each covers the game. */
+#pack, #trade, #pile {
   position: fixed;
   inset: 0;
   z-index: 20;
@@ -83,8 +83,8 @@ canvas {
   display: flex;
   justify-content: center;
 }
-#pack[hidden], #trade[hidden] { display: none; }
-#pack-box, #trade-box {
+#pack[hidden], #trade[hidden], #pile[hidden] { display: none; }
+#pack-box, #trade-box, #pile-box {
   width: 100%;
   max-width: 460px;
   height: 100%;
@@ -93,8 +93,8 @@ canvas {
   gap: 8px;
   padding: 10px;
 }
-#pack-top, #trade-top { display: flex; gap: 10px; }
-#pack-preview, #trade-portrait {
+#pack-top, #trade-top, #pile-top { display: flex; gap: 10px; }
+#pack-preview, #trade-portrait, #pile-pic {
   flex: none;
   width: 72px;
   height: 96px;
@@ -103,11 +103,12 @@ canvas {
   border-radius: 4px;
 }
 #pack-preview { cursor: pointer; }
-#pack-side, #trade-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-#pack h1, #trade h1 { font: bold 16px monospace; color: #fd5; }
+#pile-pic { height: 72px; display: flex; justify-content: center; align-items: center; }
+#pack-side, #trade-side, #pile-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+#pack h1, #trade h1, #pile h1 { font: bold 16px monospace; color: #fd5; }
 #pack-gold, #trade-gold { color: #fd5; }
-#pack-using, #trade-note { color: #aaf; font-size: 12px; }
-#pack button, #trade button {
+#pack-using, #trade-note, #pile-note { color: #aaf; font-size: 12px; }
+#pack button, #trade button, #pile button {
   font: 13px monospace;
   color: #dde;
   background: #22224a;
@@ -116,11 +117,11 @@ canvas {
   padding: 9px 8px;
   cursor: pointer;
 }
-#pack button:disabled, #trade button:disabled { opacity: 0.4; cursor: default; }
-#trade-tabs { display: flex; gap: 8px; }
-#trade-tabs button { flex: 1; }
-#trade #trade-tabs button.on { background: #fd5; border-color: #fd5; color: #000; }
-#pack-list, #trade-list {
+#pack button:disabled, #trade button:disabled, #pile button:disabled { opacity: 0.4; cursor: default; }
+#trade-tabs, #pile-tabs { display: flex; gap: 8px; }
+#trade-tabs button, #pile-tabs button { flex: 1; }
+#trade #trade-tabs button.on, #pile #pile-tabs button.on { background: #fd5; border-color: #fd5; color: #000; }
+#pack-list, #trade-list, #pile-list {
   flex: 1;
   overflow-y: auto;
   touch-action: pan-y;
@@ -128,9 +129,9 @@ canvas {
   flex-direction: column;
   gap: 6px;
 }
-#pack-list .empty, #pack-list .hint, #trade-list .empty, #trade-list .hint { color: #aaf; padding: 16px 4px; line-height: 1.5; }
-#pack-list .hint, #trade-list .hint { padding: 0 2px; font-size: 11px; }
-#pack-list .row, #trade-list .row {
+#pack-list .empty, #pack-list .hint, #trade-list .empty, #trade-list .hint, #pile-list .empty, #pile-list .hint { color: #aaf; padding: 16px 4px; line-height: 1.5; }
+#pack-list .hint, #trade-list .hint, #pile-list .hint { padding: 0 2px; font-size: 11px; }
+#pack-list .row, #trade-list .row, #pile-list .row {
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -142,20 +143,20 @@ canvas {
   border-radius: 4px;
   cursor: pointer;
 }
-#pack-list .row.on, #trade-list .row.on { border-color: #fd5; }
-#pack-list .row.picked, #trade-list .row.picked { background: #3a3560; }
-#pack-list .pic, #trade-list .pic { flex: none; width: 48px; height: 48px; display: flex; justify-content: center; align-items: center; }
-#pack-list .what, #trade-list .what { flex: 1; min-width: 0; }
-#pack-list .what b, #trade-list .what b { color: #fff; }
-#pack-list .what i, #trade-list .what i { color: #fd5; font-style: normal; }
-#pack-list .what small, #trade-list .what small { display: block; color: #aaf; font-size: 11px; margin-top: 3px; }
+#pack-list .row.on, #trade-list .row.on, #pile-list .row.on { border-color: #fd5; }
+#pack-list .row.picked, #trade-list .row.picked, #pile-list .row.picked { background: #3a3560; }
+#pack-list .pic, #trade-list .pic, #pile-list .pic { flex: none; width: 48px; height: 48px; display: flex; justify-content: center; align-items: center; }
+#pack-list .what, #trade-list .what, #pile-list .what { flex: 1; min-width: 0; }
+#pack-list .what b, #trade-list .what b, #pile-list .what b { color: #fff; }
+#pack-list .what i, #trade-list .what i, #pile-list .what i { color: #fd5; font-style: normal; }
+#pack-list .what small, #trade-list .what small, #pile-list .what small { display: block; color: #aaf; font-size: 11px; margin-top: 3px; }
 #trade-list .cost { flex: none; color: #fd5; }
 #trade-list .row.no .cost { color: #889; }
-#pack-list .acts, #trade-list .acts { flex: none; width: 100%; display: flex; gap: 8px; padding-bottom: 2px; }
-#pack-list .acts button, #trade-list .acts button { flex: 1; }
+#pack-list .acts, #trade-list .acts, #pile-list .acts { flex: none; width: 100%; display: flex; gap: 8px; padding-bottom: 2px; }
+#pack-list .acts button, #trade-list .acts button, #pile-list .acts button { flex: 1; }
 #pack-list .acts button.sure { background: #6a2222; border-color: #a55; color: #fff; }
-#pack-foot, #trade-foot { display: flex; }
-#pack #pack-close, #trade #trade-close { flex: 1; padding: 12px; }
+#pack-foot, #trade-foot, #pile-foot { display: flex; }
+#pack #pack-close, #trade #trade-close, #pile #pile-close { flex: 1; padding: 12px; }
 
 /* The screen where the player makes their character. It covers the game. */
 #builder {
@@ -275,6 +276,21 @@ canvas {
     <div id="trade-foot"><button id="trade-close" type="button">Done</button></div>
   </div>
 </div>
+<div id="pile" hidden>
+  <div id="pile-box">
+    <div id="pile-top">
+      <div id="pile-pic"></div>
+      <div id="pile-side">
+        <h1>On the ground</h1>
+        <div id="pile-load"></div>
+        <div id="pile-note"></div>
+      </div>
+    </div>
+    <div id="pile-tabs"><button id="pile-here" type="button">Here</button><button id="pile-mine" type="button">Your pack</button></div>
+    <div id="pile-list"></div>
+    <div id="pile-foot"><button id="pile-close" type="button">Done</button></div>
+  </div>
+</div>
 <div id="builder" hidden>
   <div id="builder-box">
     <div id="builder-top">
@@ -301,6 +317,8 @@ canvas {
 <script src="travel.js"></script>
 <script src="items.js"></script>
 <script src="errands.js"></script>
+<script src="spots.js"></script>
+<script src="piles.js"></script>
 <script>
 'use strict';
 
@@ -406,7 +424,8 @@ const NUMBER_MS = 800;          // how long the amount of a hit floats above who
 const NUMBER_RISE = 26;         // screen pixels it rises in that time
 const ARM_CUT = 22;             // of a 32-row walk frame: rows above this are the upper body, used to build attack frames
 const FEET_TOP = 26;            // of a 32-row walk frame: rows from here down are the feet, which show where the legs are
-const HUD_W = 112;              // screen pixels; width of the player's box: level, health, gold and load. A tap on it opens the pack.
+const HUD_W = 128;              // screen pixels; width of the player's box: level, health, gold and load. A tap on it opens the pack.
+                                // Wide enough for five digits of gold beside a load like "300/300".
 const HUD_H = 62;               // screen pixels; its height
 const HUD_MARGIN = 4;           // screen pixels; its gap from the top and the right of the screen
 
@@ -418,6 +437,16 @@ const FIND_SCAN_MS = 500;       // how often the list of things lying nearby is 
 const FIND_MARGIN = 2;          // tiles beyond the screen edge to look for them
 const PICKUP_REACH = 2;         // tiles; the character picks up what lies this close
 const GLINT_MS = 1400;          // how long one pulse of the ring around something lying on the ground takes
+const SPOTS_KEY = 'geoveris.spots';    // localStorage key for the hiding places searched today, and the creatures flushed out of them that are still about
+const SPOT_SCAN_MS = 500;       // how often the list of hiding places nearby is refreshed
+const SPOT_MARGIN = 2;          // tiles beyond the screen edge to look for them
+const SPOT_NOTICE_MS = 4000;    // how long the line that says a hiding place is near stays up
+const TWINKLE_MS = 1800;        // from one flare of a star on a hiding place to its next
+const TWINKLE_ON = 0.45;        // share of that time the star shows. A hiding place has three, a third of the time apart, so one always shows.
+const TWINKLE_STARS = [[-4, -5], [4, -2], [-1, 2]];   // where its stars are, in pixels of the tile art from the middle of the tile
+const TWINKLE_ARM = 1;          // pixels of the tile art a star's arms reach at its brightest. With 2 the stars were "a little too obvious" (user, 2026-12-28).
+const PILES_KEY = 'geoveris.piles';    // localStorage key for what lies on the ground today because the player put it down or had no room for it
+const PILE_SHIFT = [[0, 0], [-10, -5], [10, -7]];   // screen pixels; where the things a pile is pictured by are drawn, the one worth most first and in front
 const GOLD_COLOR = '#fd5';
 const DROP_SURE_MS = 2500;      // how long a Drop button waits for its second tap
 const ICON_PX = 16;             // size of an item picture
@@ -587,6 +616,7 @@ function lookupWorld(worldX, worldY) {
 // The generated world. It reads geodata through lookupWorld.
 const world = WorldGen.create((wx, wy) => lookupWorld(wx, wy));
 const creatures = CreatureGen.create(world);
+const spots = Spots.create(world, creatures);
 
 // ============================================================
 // IMAGE LOADING
@@ -775,6 +805,7 @@ async function composeSheet(c, wearing) {
 let dressings = 0;         // counts calls, so that a slow one does not overwrite a later one
 async function dress() {
   const turn = ++dressings;
+  for (const id in clothPictures) delete clothPictures[id];   // which sprite shows a garment depends on the character
   const wearing = Items.wearing(pack);
   const body = charGen && character ? await composeSheet(character, wearing) : null;
   // The shield first, so that the weapon is drawn across it
@@ -1007,6 +1038,17 @@ let picked = loadPicked();      // { day, ids }: the things picked up off the gr
 let nearbyFinds = [];           // things lying on the ground on or near the screen, refreshed every FIND_SCAN_MS
 let lastFindScan = 0;
 const tooFull = new Set();      // finds and places the player has been told their pack is too full for, until the pack changes
+
+// Hiding places (see spots.js)
+let searched = loadSearched();  // { day, done, out }: the hiding places searched on that day, and those of them whose creature is still about
+let nearbySpots = [];           // hiding places on or near the screen that have not been searched, refreshed every SPOT_SCAN_MS
+let lastSpotScan = 0;
+let looking = null;             // the hiding place the player is looking at: { spot, title, text }, or null
+const lurkers = new Map();      // hiding place id -> the creature flushed out of it today
+const noticed = new Set();      // ids of the hiding places nearby that the player has been told of; one that is left behind is forgotten
+
+// Piles (see piles.js)
+let dropped = loadDropped();    // the ground as piles.js keeps it: what lies there today because the player put it down or had no room for it
 
 // Errands
 let errand = loadErrand();      // the errand the player is on, as errands.js describes one, or null
@@ -1518,6 +1560,11 @@ function loadPack() {
   }
 }
 
+// The most the pack may weigh. It grows with the player's level.
+function carryLimit() {
+  return Items.carry(player.level);
+}
+
 // Keep the pack as it now is. Called after every change to it.
 function savePack() {
   tooFull.clear();   // whatever did not fit before may fit now, and is worth saying again if not
@@ -1526,12 +1573,14 @@ function savePack() {
   } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
 }
 
-// Something was picked up. The game goes on under the pack screen and the
-// trade screen, so one of them may be open and showing the pack as it was.
+// Something was picked up. The game goes on under the pack screen, the trade
+// screen and the screen for a pile, so one of them may be open and showing
+// the pack as it was.
 function packGained() {
   savePack();
   if (packUi.open) showPack();
   if (tradeUi.open) showTrade();
+  if (pileUi.open) showPile();
 }
 
 // The things picked up off the ground today. Each day's finds are new, so
@@ -1619,14 +1668,14 @@ function updateFinds(now) {
   if (usingFallback && !steered) return;
   for (const find of nearbyFinds) {
     if (Math.hypot(find.x - charPos.x, find.y - charPos.y) > PICKUP_REACH) continue;
-    if (!Items.fits(pack, find)) {
+    if (!Items.fits(pack, find, carryLimit())) {
       if (!tooFull.has(find.id)) {
         tooFull.add(find.id);
         banner = { text: aThing(find.items[0]) + ' lies here', sub: 'Your pack is too full to take it', until: now + BANNER_MS };
       }
       continue;
     }
-    Items.take(pack, find);
+    Items.take(pack, find, carryLimit());
     packGained();
     picked.ids.add(find.id);
     savePicked();
@@ -1652,18 +1701,312 @@ function visitSite(site, now) {
   if (OFFLINE) level = Math.min(level, OFFLINE_MAX_LEVEL);
   const at = site.id.split(',');
   const find = Items.siteFind(parseInt(at[0], 10), parseInt(at[1], 10), site.type, level);
-  if (!Items.fits(pack, find)) {
+  if (!Items.fits(pack, find, carryLimit())) {
     if (!tooFull.has(site.id)) {
       tooFull.add(site.id);
       banner = { text: 'Something is hidden at ' + site.name, sub: 'Your pack is too full to take it', until: now + BANNER_MS };
     }
     return;
   }
-  const got = Items.take(pack, find);
+  const got = Items.take(pack, find, carryLimit());
   packGained();
   opened.add(site.id);
   saveSet(OPENED_KEY, opened);
   banner = { text: 'Found at ' + site.name, sub: lootLine(got), until: now + BANNER_MS };
+}
+
+// ============================================================
+// HIDING PLACES
+// spots.js says which rocks, bushes and trees have something hidden in them
+// today and what that is; this shows them, lets the player look at one and
+// search it, and remembers on this device which have been searched.
+// ============================================================
+function loadSearched() {
+  const day = Items.dayOf(Date.now() / 1000);
+  try {
+    const saved = JSON.parse(localStorage.getItem(SPOTS_KEY) || 'null');
+    if (saved && saved.day === day && Array.isArray(saved.done) && Array.isArray(saved.out)) {
+      return { day, done: new Set(saved.done), out: new Set(saved.out) };
+    }
+  } catch (e) { /* nothing usable saved */ }
+  return { day, done: new Set(), out: new Set() };
+}
+
+function saveSearched() {
+  try {
+    localStorage.setItem(SPOTS_KEY, JSON.stringify({ day: searched.day, done: [...searched.done], out: [...searched.out] }));
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+// The level of the ground at a hiding place, which what is hidden there goes
+// by, or undefined while the world around it is still loading. Offline,
+// nothing comes from beyond the level a player can reach.
+function spotLevel(spot) {
+  const level = spots.levelAt(spot);
+  return level === undefined || !OFFLINE ? level : Math.min(level, OFFLINE_MAX_LEVEL);
+}
+
+// Refresh the list of hiding places nearby, bring back the creatures flushed
+// out earlier today, and stop looking at a hiding place the player has walked away from
+function updateSpots(now) {
+  const day = Items.dayOf(Date.now() / 1000);
+  if (searched.day !== day) {
+    searched = { day, done: new Set(), out: new Set() };
+    saveSearched();
+    lurkers.clear();
+    noticed.clear();
+    looking = null;
+    lastSpotScan = 0;
+  }
+  if (now - lastSpotScan >= SPOT_SCAN_MS || !lastSpotScan) {
+    lastSpotScan = now;
+    const reach = Math.ceil(Math.max(canvas.width, canvas.height) / PX_PER_TILE / 2) + SPOT_MARGIN;
+    nearbySpots = spots.near(Math.floor(charPos.x), Math.floor(charPos.y), reach, day).filter(spot => !searched.done.has(spot.id));
+    // A creature flushed out before the page was last loaded is made again from its hiding place
+    for (const id of searched.out) {
+      if (lurkers.has(id)) continue;
+      const spot = spots.byId(id, day), level = spot ? spotLevel(spot) : undefined;
+      if (spot === undefined || (spot && level === undefined)) continue;   // the world there has not loaded yet
+      const held = spot ? spots.open(spot, level) : null;
+      if (held === undefined) continue;
+      if (held && held.what === 'creature') lurkers.set(id, held.creature);
+      else { searched.out.delete(id); saveSearched(); }
+    }
+    for (const id of noticed) if (!nearbySpots.some(spot => spot.id === id)) noticed.delete(id);
+    noticeSpot(now);
+  }
+  if (looking && Math.hypot(looking.spot.x - charPos.x, looking.spot.y - charPos.y) > MEET_LEAVE) looking = null;
+}
+
+// Tell the player of a hiding place that has come within reach, once, with
+// the way to it: its sparkle is small, and was not noticed on a phone (user,
+// 2026-12-28). It waits while another line is up or the player is busy, and
+// is told again only after the hiding place has been left behind.
+function noticeSpot(now) {
+  if (meeting || looking || building || player.out || map.open || packUi.open || tradeUi.open || pileUi.open) return;
+  if ((banner && now <= banner.until) || bannersWaiting.length) return;
+  let best = null, bestDist = MEET_REACH;
+  for (const spot of nearbySpots) {
+    if (noticed.has(spot.id)) continue;
+    const dist = Math.hypot(spot.x - charPos.x, spot.y - charPos.y);
+    if (dist <= bestDist) { best = spot; bestDist = dist; }
+  }
+  if (!best) return;
+  noticed.add(best.id);
+  const way = DIR_WORDS[((Math.round(Math.atan2(best.x - charPos.x, best.y - charPos.y) / (Math.PI / 4)) % 8) + 8) % 8];
+  banner = {
+    text: Spots.noticeText(best),
+    sub: (bestDist < 1.5 ? 'Right beside you.' : 'To the ' + way + '.') + ' Tap it to look.',
+    until: now + SPOT_NOTICE_MS,
+  };
+}
+
+// How many hiding places are on the screen now, for the debug box
+function spotsInView() {
+  if (!cameraPos) return 0;
+  let n = 0;
+  for (const spot of nearbySpots) {
+    const p = spotPoint(spot);
+    if (p.x >= 0 && p.x <= canvas.width && p.y >= 0 && p.y <= canvas.height) n++;
+  }
+  return n;
+}
+
+// Where a hiding place is on the screen: the middle of its tile
+function spotPoint(spot) {
+  return {
+    x: (spot.x - cameraPos.x) * PX_PER_TILE + canvas.width / 2,
+    y: (cameraPos.y - spot.y) * PX_PER_TILE + canvas.height / 2,
+  };
+}
+
+// The picture worldgen.js and the tile art put on tile (x, y), or null: a rock, a bush, a tree
+function decorSprite(x, y) {
+  const CH = WorldGen.CHUNK, kx = Math.floor(x / CH), ky = Math.floor(y / CH);
+  const chunk = world.chunk(kx, ky);
+  if (chunk.pending) return null;
+  const i = (y - ky * CH) * CH + (x - kx * CH), sprites = DECOR[chunk.decor[i]];
+  return sprites ? sprites[chunk.pick[i] % sprites.length] : null;
+}
+
+// The hiding place drawn at screen point (px, py), or null. Like a small
+// creature it has a tap target larger than its tile, and a tree can be
+// tapped on its crown as well as its trunk.
+function spotAt(px, py) {
+  if (!cameraPos) return null;
+  let best = null, bestDist = Infinity;
+  for (const spot of nearbySpots) {
+    const p = spotPoint(spot), sprite = decorSprite(spot.x, spot.y);
+    const up = TAP_MIN / 2 + (sprite && sprite.top ? PX_PER_TILE : 0);
+    if (Math.abs(px - p.x) > TAP_MIN / 2 || py > p.y + TAP_MIN / 2 || py < p.y - up) continue;
+    const dist = Math.hypot(px - p.x, py - p.y);
+    if (dist < bestDist) { best = spot; bestDist = dist; }
+  }
+  return best;
+}
+
+// Look at a hiding place: open its panel, if the character is close enough to it
+function lookAt(spot, now) {
+  const name = Spots.nameOf(spot);
+  if (Math.hypot(spot.x - charPos.x, spot.y - charPos.y) > MEET_REACH) {
+    banner = { text: capitalize('the ' + name) + ' is too far away', until: now + HINT_MS };
+    return;
+  }
+  looking = { spot, title: capitalize(name), text: Spots.lookText(spot) };
+}
+
+// Search the hiding place being looked at. What is hidden there is found: a
+// thing goes into the pack, and a creature comes out to be dealt with. A
+// thing too heavy for the pack stays hidden, to come back for.
+function searchSpot() {
+  if (!looking || player.out) return;
+  const spot = looking.spot, now = performance.now();
+  const level = spotLevel(spot);
+  const held = level === undefined ? undefined : spots.open(spot, level);
+  if (held === undefined) {
+    banner = { text: 'The world here is still loading', until: now + HINT_MS };
+    return;
+  }
+  if (held.what === 'thing' && !Items.fits(pack, held.find, carryLimit())) {
+    looking.text = Spots.fullText(spot, held.find);
+    return;
+  }
+  searched.done.add(spot.id);
+  nearbySpots = nearbySpots.filter(other => other.id !== spot.id);
+  looking = null;
+  if (held.what === 'thing') {
+    const got = Items.take(pack, held.find, carryLimit());
+    packGained();
+    banner = { text: Spots.foundText(spot), sub: lootLine(got), until: now + BANNER_MS };
+    if (got.gold) {
+      effects.push({ kind: 'number', text: '+' + got.gold, x: spot.x, y: spot.y, up: 0, gold: true, start: now, end: now + NUMBER_MS });
+    }
+  } else if (held.what === 'creature') {
+    // It comes out where it hid, and the player has it to deal with at once
+    const c = held.creature;
+    searched.out.add(spot.id);
+    lurkers.set(spot.id, c);
+    nearbyCreatures.push(c);
+    creatureMemory.set(c.id, { off: true, x: spot.x, y: spot.y });
+    const view = { c, out: false, mood: CreatureGen.moodAt(c, Date.now() / 1000),
+      pos: { x: spot.x, y: spot.y, moving: false, faceX: charPos.x - spot.x, faceY: charPos.y - spot.y } };
+    creatureViews.push(view);
+    meet(view, false);
+    meeting.text = Spots.flushText(spot, meeting.name);
+  } else {
+    banner = { text: 'Searched the ' + Spots.nameOf(spot), sub: Spots.emptyText(spot), until: now + BANNER_MS };
+  }
+  saveSearched();
+}
+
+// A creature flushed out of hiding has been beaten: it does not come back
+function lurkerBeaten(id) {
+  for (const [spotId, c] of lurkers) {
+    if (c.id !== id) continue;
+    lurkers.delete(spotId);
+    searched.out.delete(spotId);
+    saveSearched();
+    return;
+  }
+}
+
+// ============================================================
+// PILES
+// piles.js says what a pile is and what can be done with one; this keeps
+// today's piles on this device, lays things on the ground and finds the pile
+// under a tap. The screen that takes from a pile and puts things on it comes
+// after the trade screen.
+// ============================================================
+function loadDropped() {
+  const day = Items.dayOf(Date.now() / 1000);
+  try {
+    return Piles.clean(JSON.parse(localStorage.getItem(PILES_KEY) || 'null'), day);
+  } catch (e) {
+    return Piles.empty(day);
+  }
+}
+
+function saveDropped() {
+  try {
+    localStorage.setItem(PILES_KEY, JSON.stringify(dropped));
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+
+// A pile lasts for the rest of the day it was made on: with a new day the ground is bare again
+function updatePiles() {
+  const day = Items.dayOf(Date.now() / 1000);
+  if (dropped.day === day) return;
+  dropped = Piles.empty(day);
+  saveDropped();
+  if (pileUi.open) showPile();
+}
+
+// The tile a thing falls on when whoever stands at (x, y) lets go of it. A
+// sprite's feet are one tile below its position, so that is where it falls:
+// a step to the side for the character's own things (side 1 is east, -1
+// west), so that the character does not stand on what it dropped, and right
+// there for what a creature leaves (side 0). If something stands on that
+// tile, or it is water, one of the tiles around it is taken; the tile under
+// the character's own feet only if no other will do.
+function fallTile(x, y, side) {
+  const fx = Math.round(x), fy = Math.round(y - 1);
+  const mineX = Math.round(charPos.x), mineY = Math.round(charPos.y - 1);
+  const tries = side ? [[side, 0], [-side, 0], [side, -1], [-side, -1], [0, -1], [0, 0]]
+    : [[0, 0], [1, 0], [-1, 0], [0, -1], [0, 1]];
+  let underFoot = null;
+  for (const [dx, dy] of tries) {
+    const tx = fx + dx, ty = fy + dy;
+    if (!openGround(tx, ty)) continue;
+    if (tx !== mineX || ty !== mineY) return { x: tx, y: ty };
+    underFoot = { x: tx, y: ty };
+  }
+  return underFoot || { x: fx + side, y: fy };
+}
+
+// Put one of a thing out of the pack on the ground beside the character.
+// Returns the pile it lies in, or null if the pack holds none of it. The
+// pack is for the caller to save.
+function dropThing(id) {
+  const tile = fallTile(charPos.x, charPos.y, charDir === 3 ? -1 : 1);
+  const pile = Piles.putDown(dropped, pack, id, tile.x, tile.y);
+  if (pile) saveDropped();
+  return pile;
+}
+
+// Where a pile is on the screen: the middle of its tile
+function pilePoint(pile) {
+  return {
+    x: (pile.x - cameraPos.x) * PX_PER_TILE + canvas.width / 2,
+    y: (cameraPos.y - pile.y) * PX_PER_TILE + canvas.height / 2,
+  };
+}
+
+// The pile drawn at screen point (px, py), or null. Its tap target is a little larger than its tile.
+function pileAt(px, py) {
+  if (!cameraPos) return null;
+  let best = null, bestDist = Infinity;
+  for (const pile of dropped.piles) {
+    const p = pilePoint(pile);
+    if (Math.abs(px - p.x) > TAP_MIN / 2 || Math.abs(py - p.y) > TAP_MIN / 2) continue;
+    const dist = Math.hypot(px - p.x, py - p.y);
+    if (dist < bestDist) { best = pile; bestDist = dist; }
+  }
+  return best;
+}
+
+// The picture of a thing as it lies on the ground: { img, w, h }, the size in
+// screen pixels, or null if it has not arrived yet. A weapon, a piece of
+// armor or a potion has a picture of its own. Clothing is shown as in the
+// pack's list, cut from the sprite the character would wear.
+const clothPictures = {};   // item id -> canvas, until the character is dressed again
+function groundPicture(id) {
+  const item = Items.get(id);
+  if (item.kind !== 'clothing') {
+    const img = itemImage(id);
+    return img ? { img, w: PX_PER_TILE, h: PX_PER_TILE } : null;
+  }
+  const cut = clothPictures[id] || (clothPictures[id] = itemPicture(item));
+  return { img: cut, w: cut.width * 2, h: cut.height * 2 };
 }
 
 // Drink a potion from the pack, outside a fight: its health comes back, and
@@ -1791,7 +2134,7 @@ function errandArrival(now) {
     announce({ text: 'Found ' + Errands.thingOf(errand).the, sub: 'Take it back to ' + errand.from.name }, now);
     if (packUi.open) showPack();
   } else if (step === 'done') {
-    const paid = Errands.pay(errand, pack);
+    const paid = Errands.pay(errand, pack, carryLimit());
     const today = Items.dayOf(Date.now() / 1000);
     if (errandsDone.day !== today) errandsDone = { day: today, ids: new Set() };
     if (errand.day === today) errandsDone.ids.add(errand.id);   // an errand of an earlier day is no longer on offer anyway
@@ -1830,6 +2173,10 @@ function updateCreatures(now, dt) {
     for (const [id, until] of defeated) if (until <= wall) defeated.delete(id);
     for (const [id, until] of passed) if (until <= wall) passed.delete(id);
     nearbyCreatures = creatures.near(Math.floor(charPos.x), Math.floor(charPos.y), reach).filter(c => !defeated.has(c.id));
+    // With them, the creatures flushed out of hiding today that have not been beaten since
+    for (const c of lurkers.values()) {
+      if (!defeated.has(c.id) && Math.abs(c.x - Math.floor(charPos.x)) <= reach && Math.abs(c.y - Math.floor(charPos.y)) <= reach) nearbyCreatures.push(c);
+    }
     const ids = new Set(nearbyCreatures.map(c => c.id));
     for (const id of creatureMemory.keys()) if (!ids.has(id)) creatureMemory.delete(id);
   }
@@ -2030,9 +2377,12 @@ function meet(view, challenge) {
     canHeal: CreatureGen.canHeal(c, t), canTrade: CreatureGen.canTrade(c),
     errand: errandFrom(c), asked: false,   // the errand it has for the player, if any, and whether it has told of it yet
     knows: null, told: 0, challenge, fight: null, closedIn: false, foeHealth: 0, round: [] };
-  // A creature that comes up while the player is reading the map or looking through their pack is not to be missed
+  // A creature that comes up while the player is reading the map, looking
+  // through their pack or a pile, or looking at a hiding place is not to be missed
   closeMap();
   closePack();
+  closePile();
+  looking = null;
 }
 
 // Stop dealing with the creature being met. Leaving a fight is backing off
@@ -2116,6 +2466,7 @@ function endFight(m) {
   const f = m.fight, now = performance.now();
   player.health = f.player.health;
   if (f.over === 'won') {
+    const fell = actorPos(m.id) || charPos;   // where the creature is as it falls
     const before = maxHealth();
     const won = Combat.award(player.level, player.xp, f.creature.level);
     player.level = won.level;
@@ -2124,12 +2475,25 @@ function endFight(m) {
     // The creature is gone for this player for a while
     defeated.set(m.id, Date.now() + DEFEAT_MS);
     saveDefeated();
+    lurkerBeaten(m.id);
     nearbyCreatures = nearbyCreatures.filter(c => c.id !== m.id);
     creatureViews = creatureViews.filter(v => v.c.id !== m.id);
-    // What it leaves behind follows from the fight's own seed, as the fight did
-    const got = Items.take(pack, Items.drop(f.seed, f.creature.level));
+    // What it leaves behind follows from the fight's own seed, as the fight did.
+    // A level won in this fight already counts toward what the pack holds.
+    const got = Items.take(pack, Items.drop(f.seed, f.creature.level), carryLimit());
     savePack();
     banner = { text: `${m.title} beaten: +${won.gained} xp` + (won.levelsUp ? `. Level ${won.level}!` : ''), sub: lootLine(got), until: now + BANNER_MS };
+    if (got.left.length) {
+      // What the pack has no room for is not lost: it lies where the creature fell, to be taken by hand
+      const tile = fallTile(fell.x, fell.y, 0);
+      const pile = Piles.leave(dropped, tile.x, tile.y, got.left);
+      saveDropped();
+      bannersWaiting.push({
+        text: got.left.length === 1 ? capitalize('the ' + Piles.nameOf({ items: { [got.left[0]]: 1 } })) + ' lies on the ground'
+          : 'What you could not carry lies on the ground',
+        sub: pile ? 'Tap it to take it or to make room' : '',
+      });
+    }
   } else {
     passed.set(m.id, Date.now() + PASS_MS);
     if (f.over === 'lost') {
@@ -2248,7 +2612,21 @@ function flashing(who, now) {
 // is in reach, or otherwise end any meeting. A tap off the panel is the same
 // as its Leave button, or as Back off during a fight.
 function handleTap(px, py) {
-  if (!charPos) return;
+  if (!charPos || pileUi.open) return;
+  if (looking) {
+    // Looking at a hiding place: its two buttons, or a tap off the panel, which is leaving it be
+    const r = meetRect(canvas.width, canvas.height);
+    if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
+      const b = meetButtons(r);
+      const on = (q) => px >= q.x - 3 && px <= q.x + q.w + 3 && py >= q.y - 3 && py <= q.y + q.h + 3;
+      if (on(b.leave)) looking = null;
+      else if (on(b.act)) searchSpot();
+      return;   // anywhere else on the panel does nothing, so a near miss does not close it
+    }
+    const again = spotAt(px, py);
+    if (again && again.id === looking.spot.id && !creatureAt(px, py)) return;   // already looking at it
+    looking = null;
+  }
   if (meeting) {
     const r = meetRect(canvas.width, canvas.height);
     const onPanel = px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
@@ -2280,7 +2658,18 @@ function handleTap(px, py) {
   const view = creatureAt(px, py);
   if (meeting && view && view.c.id === meeting.id) return;   // already dealing with it
   leaveMeeting();
-  if (!view) return;
+  if (!view) {
+    // Nobody there: perhaps a pile the player left on the ground, or a rock, a
+    // bush or a tree that has something about it
+    const pile = meeting ? null : pileAt(px, py);
+    if (pile) {
+      openPile(pile, performance.now());
+      return;
+    }
+    const spot = meeting ? null : spotAt(px, py);
+    if (spot) lookAt(spot, performance.now());
+    return;
+  }
   const title = capitalize(CreatureGen.nameFor(view.c));
   const now = performance.now();
   if (view.out) {
@@ -2573,7 +2962,7 @@ function mapGrip() {
 }
 
 function openMap() {
-  if (map.open || packUi.open || building || meeting || !charPos) return;
+  if (map.open || packUi.open || pileUi.open || building || meeting || !charPos) return;
   map.open = true;
   map.follow = true;
   mapPointers.clear();
@@ -2654,7 +3043,7 @@ const packUi = {
 };
 
 function openPack() {
-  if (packUi.open || map.open || building || meeting || !charPos) return;
+  if (packUi.open || map.open || pileUi.open || building || meeting || !charPos) return;
   packUi.open = true;
   packUi.turn = 0;
   packUi.picked = null;
@@ -2696,7 +3085,7 @@ function usingMark(item) {
   return item.kind === 'weapon' ? ' in hand' : item.wear && item.wear.slot === 'shield' ? ' on arm' : ' worn';
 }
 
-// What an item is and does, in a line: "Weight 3, worth 60 gold, strike +3"
+// What an item is and does, in a line: "Weight 10, worth 60 gold, strike +3"
 function itemLine(item) {
   return 'Weight ' + item.weight + ', worth ' + item.value + ' gold' + itemDoes(item);
 }
@@ -2742,7 +3131,7 @@ function showPackTop() {
   const max = maxHealth(), weapon = Items.get(pack.wield), armor = Items.gear(pack).armor;
   const lines = [
     [packUi.gold, 'Gold: ' + pack.gold],
-    [packUi.load, 'Carrying ' + Items.load(pack) + ' of ' + Items.CARRY],
+    [packUi.load, 'Carrying ' + Items.load(pack) + ' of ' + carryLimit()],
     [packUi.using, (weapon ? 'In hand: ' + weapon.name + ' (strike +' + weapon.power + ')' : 'In hand: nothing') +
       (armor ? '. Armor +' + armor : '') +
       '. Health ' + Math.floor(player.health) + '/' + max + (player.out ? ', knocked out.' : '.')],
@@ -2825,7 +3214,7 @@ function showPack() {
   }
   const hint = document.createElement('div');
   hint.className = 'hint';
-  hint.textContent = 'Tap a thing to use it or drop it.';
+  hint.textContent = 'Tap a thing to use it or drop it. What you drop lies beside you for the rest of the day.';
   packUi.list.appendChild(hint);
   if (errand) packUi.list.appendChild(errandRow());
   for (const { item, count, using } of entries) {
@@ -2896,7 +3285,7 @@ function showPack() {
         return;
       }
       packUi.sure = null;
-      Items.remove(pack, item.id, 1);   // a dropped thing is gone; nothing is left lying in the world
+      dropThing(item.id);   // it lies on the ground beside the character, and can be taken up again until the day ends
       if (!Items.count(pack, item.id)) packUi.picked = null;
       packChanged(using);
     });
@@ -2996,7 +3385,7 @@ function showTradeTop() {
   const news = banner && now < banner.until ? banner.text + (banner.sub ? ': ' + banner.sub : '') : '';
   const lines = [
     [tradeUi.gold, 'Gold: ' + pack.gold],
-    [tradeUi.load, 'Carrying ' + Items.load(pack) + ' of ' + Items.CARRY],
+    [tradeUi.load, 'Carrying ' + Items.load(pack) + ' of ' + carryLimit()],
     [tradeUi.note, news || tradeUi.said],
   ];
   for (const [el, text] of lines) if (el.textContent !== text) el.textContent = text;
@@ -3078,14 +3467,14 @@ function showTrade() {
     const stock = tradeStock();
     for (const id of stock) {
       const item = Items.get(id), have = Items.count(pack, id), price = Items.price(id);
-      const why = Items.cannotBuy(pack, id), picked = tradeUi.picked === id;
+      const why = Items.cannotBuy(pack, id, carryLimit()), picked = tradeUi.picked === id;
       const row = tradeRow(item, have ? ' (you have ' + have + ')' : '', '', price, (picked ? ' picked' : '') + (why ? ' no' : ''));
       tradeUi.list.appendChild(row);
       if (!picked) continue;
       const label = why === 'gold' ? 'You need ' + price + ' gold' : why === 'room' ? 'Too heavy for your pack' : 'Buy for ' + price + ' gold';
       tradeButton(row, label, !why, () => {
         // The shelf is read again: a new day may have begun while the screen was open
-        if (Items.buy(pack, id, tradeStock())) traded('Bought ' + aThing(id).toLowerCase() + ' for ' + price + ' gold.', false);
+        if (Items.buy(pack, id, tradeStock(), carryLimit())) traded('Bought ' + aThing(id).toLowerCase() + ' for ' + price + ' gold.', false);
         else showTrade();
       });
     }
@@ -3126,6 +3515,215 @@ for (const tab in tradeUi.tabs) {
 }
 document.getElementById('trade-close').addEventListener('click', closeTrade);
 window.addEventListener('keydown', e => { if (e.code === 'Escape') closeTrade(); });
+
+// ============================================================
+// WHAT LIES ON THE GROUND
+// The screen for a pile: what lies there, to take, and what the player
+// carries, to put down beside it. Putting a few things down is how room is
+// made for a thing too heavy to take. Like the pack it covers the game, which
+// goes on under it, and it closes by itself when a creature comes up to the
+// player or the player walks away.
+// ============================================================
+const pileUi = {
+  el: document.getElementById('pile'),
+  pic: document.getElementById('pile-pic'),
+  load: document.getElementById('pile-load'),
+  note: document.getElementById('pile-note'),
+  list: document.getElementById('pile-list'),
+  tabs: { here: document.getElementById('pile-here'), mine: document.getElementById('pile-mine') },
+  open: false,
+  at: null,                // { x, y }: the tile whose pile is showing
+  tab: 'here',             // 'here' (what lies there) or 'mine' (what the player carries): which list is showing
+  picked: null,            // id of the item the player has tapped, whose button is showing
+  said: '',                // what was last taken or put down
+  pictured: null,          // id of the item in the picture at the top, or null
+};
+
+// The pile that is showing, or null once the last thing has been taken off it
+function pileShown() {
+  return pileUi.at ? Piles.at(dropped, pileUi.at.x, pileUi.at.y, 0) : null;
+}
+
+// Look at a pile: open its screen, if the character is close enough to it
+function openPile(pile, now) {
+  if (pileUi.open || packUi.open || map.open || building || meeting || !charPos) return;
+  if (Math.hypot(pile.x - charPos.x, pile.y - charPos.y) > MEET_REACH) {
+    banner = { text: capitalize('the ' + Piles.nameOf(pile)) + ' is too far away', until: now + HINT_MS };
+    return;
+  }
+  pileUi.open = true;
+  pileUi.at = { x: pile.x, y: pile.y };
+  pileUi.tab = 'here';
+  pileUi.picked = null;
+  pileUi.said = '';
+  pileUi.el.hidden = false;
+  // No touch that opened the screen carries on as the joystick under it
+  touchOrigin = null;
+  touchVec = { x: 0, y: 0 };
+  tapStart = null;
+  showPile();
+}
+
+function closePile() {
+  if (!pileUi.open) return;
+  pileUi.open = false;
+  pileUi.at = null;
+  pileUi.el.hidden = true;
+  pileUi.list.textContent = '';
+}
+
+// The lines at the top: the player's load, and under it what was last done.
+// Done every frame while the screen is open, because the game goes on under
+// it: the player may have walked away, and anything the game has to say in
+// its banner is said here, where the player can see it. A line is only
+// touched when what it says has changed.
+function showPileTop() {
+  const now = performance.now();
+  if (Math.hypot(pileUi.at.x - charPos.x, pileUi.at.y - charPos.y) > MEET_LEAVE) {
+    closePile();
+    banner = { text: 'You have walked away from it', until: now + HINT_MS };
+    return;
+  }
+  const news = banner && now < banner.until ? banner.text + (banner.sub ? ': ' + banner.sub : '') : '';
+  const lines = [
+    [pileUi.load, 'Carrying ' + Items.load(pack) + ' of ' + carryLimit()],
+    [pileUi.note, news || pileUi.said],
+  ];
+  for (const [el, text] of lines) if (el.textContent !== text) el.textContent = text;
+}
+
+// One row of a pile's lists: the picture of an item, its name and what it
+// is. `extra` goes after the name, `mark` after that in the color of gold.
+// Returns the row.
+function pileRow(item, extra, mark, classes) {
+  const row = document.createElement('div');
+  row.className = 'row' + classes;
+  const pic = document.createElement('div');
+  pic.className = 'pic';
+  pic.appendChild(itemPicture(item));
+  const what = document.createElement('div');
+  what.className = 'what';
+  const name = document.createElement('b');
+  name.textContent = item.name;
+  what.appendChild(name);
+  if (extra) what.appendChild(document.createTextNode(extra));
+  if (mark) {
+    const i = document.createElement('i');
+    i.textContent = mark;
+    what.appendChild(i);
+  }
+  const line = document.createElement('small');
+  line.textContent = itemLine(item);
+  what.appendChild(line);
+  row.appendChild(pic);
+  row.appendChild(what);
+  row.addEventListener('click', () => {
+    pileUi.picked = pileUi.picked === item.id ? null : item.id;
+    showPile();
+  });
+  return row;
+}
+
+// The one button under a row that has been tapped
+function pileButton(row, label, enabled, act) {
+  const acts = document.createElement('div');
+  acts.className = 'acts';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.disabled = !enabled;
+  button.addEventListener('click', e => { e.stopPropagation(); act(); });
+  acts.appendChild(button);
+  row.appendChild(acts);
+}
+
+// A thing was taken or put down: keep the pack and the ground, show the
+// character as it now looks if what was put down was in use, and list things again
+function pileChanged(said, looks) {
+  pileUi.said = said;
+  savePack();
+  saveDropped();
+  if (looks) dress();
+  showPile();
+}
+
+// List what lies there, or what the player carries. A tap on a thing shows
+// the button that takes one of it or puts one down.
+function showPile() {
+  showPileTop();
+  if (!pileUi.open) return;   // the player had walked away
+  const pile = pileShown();
+  const first = pile ? Piles.shown(pile)[0] : null;
+  if (first !== pileUi.pictured) {
+    pileUi.pictured = first;
+    pileUi.pic.textContent = '';
+    if (first) pileUi.pic.appendChild(itemPicture(Items.get(first)));
+  }
+  for (const tab in pileUi.tabs) pileUi.tabs[tab].className = tab === pileUi.tab ? 'on' : '';
+  const lying = pile ? Piles.total(pile) : 0;
+  pileUi.tabs.here.textContent = lying ? 'Here (' + lying + ')' : 'Here';
+  const scrolled = pileUi.list.scrollTop;   // the list is made again; keep it where the player had scrolled it to
+  pileUi.list.textContent = '';
+  const hint = document.createElement('div');
+  hint.className = 'hint';
+  pileUi.list.appendChild(hint);
+
+  if (pileUi.tab === 'here') {
+    if (!pile) {
+      hint.className = 'empty';
+      hint.textContent = 'Nothing lies here now. A thing you put down from your pack stays here for the rest of the day.';
+    } else {
+      hint.textContent = 'What lies here, until the day ends. Tap a thing to take it.';
+    }
+    for (const { item, count } of pile ? Piles.contents(pile) : []) {
+      const picked = pileUi.picked === item.id, fits = Items.room(pack, item.id, carryLimit()) >= 1;
+      const row = pileRow(item, count > 1 ? ' x' + count : '', '', picked ? ' picked' : '');
+      pileUi.list.appendChild(row);
+      if (!picked) continue;
+      pileButton(row, !fits ? 'No room in your pack' : count > 1 ? 'Take one' : 'Take', fits, () => {
+        const from = pileShown();
+        if (!from || !Piles.pickUp(dropped, from, pack, item.id, carryLimit())) { showPile(); return; }
+        if (count === 1) pileUi.picked = null;
+        pileChanged('Took ' + aThing(item.id).toLowerCase() + '.', false);
+      });
+    }
+  } else {
+    const entries = Items.contents(pack);
+    if (!entries.length) {
+      hint.className = 'empty';
+      hint.textContent = 'Your pack is empty.';
+    } else {
+      hint.textContent = 'What you carry. Tap a thing to put it down here, to make room or to leave it.';
+    }
+    for (const { item, count, using } of entries) {
+      const picked = pileUi.picked === item.id;
+      const row = pileRow(item, count > 1 ? ' x' + count : '', using ? usingMark(item) : '', (picked ? ' picked' : '') + (using ? ' on' : ''));
+      pileUi.list.appendChild(row);
+      if (!picked) continue;
+      pileButton(row, count > 1 ? 'Put one down' : 'Put down', true, () => {
+        const last = count === 1;
+        const onto = Piles.putDown(dropped, pack, item.id, pileUi.at.x, pileUi.at.y);
+        if (!onto) { showPile(); return; }
+        pileUi.at = { x: onto.x, y: onto.y };   // with nothing left here it may have gone on a pile a step away
+        if (last) pileUi.picked = null;
+        pileChanged('Put down ' + aThing(item.id).toLowerCase() + '.', using && last);
+      });
+    }
+  }
+  pileUi.list.scrollTop = scrolled;
+}
+
+for (const tab in pileUi.tabs) {
+  pileUi.tabs[tab].addEventListener('click', () => {
+    if (pileUi.tab === tab) return;
+    pileUi.tab = tab;
+    pileUi.picked = null;
+    pileUi.list.scrollTop = 0;
+    showPile();
+  });
+}
+document.getElementById('pile-close').addEventListener('click', closePile);
+window.addEventListener('keydown', e => { if (e.code === 'Escape') closePile(); });
 
 // ============================================================
 // UPDATE
@@ -3213,6 +3811,8 @@ function update(dt) {
   noteSeen();
   updateSites(performance.now());
   updateFinds(performance.now());
+  updatePiles();
+  updateSpots(performance.now());
   updateCreatures(performance.now(), dt);
 }
 
@@ -3520,6 +4120,96 @@ function drawMeeting(vw, vh) {
   }
 }
 
+// A pile on its tile: the things worth most in it, at most three, the best
+// in front. Unlike a find it is not picked up by walking over it, so it has
+// no pulsing ring: it lies on a ring like the one at a creature's feet, which
+// says it can be tapped, and the ring is brighter once it is within reach.
+function drawPile(pile, vw, vh) {
+  const px = Math.round((pile.x - cameraPos.x) * PX_PER_TILE + vw / 2);
+  const py = Math.round((cameraPos.y - pile.y) * PX_PER_TILE + vh / 2);
+  if (px < -PX_PER_TILE || px > vw + PX_PER_TILE || py < -PX_PER_TILE || py > vh + PX_PER_TILE) return;
+  const inReach = Math.hypot(pile.x - charPos.x, pile.y - charPos.y) <= MEET_REACH;
+  ctx.beginPath();
+  ctx.ellipse(px, py + PX_PER_TILE / 2 - 7, 22, 9, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = inReach ? 'rgba(255, 255, 255, 0.75)' : 'rgba(255, 255, 255, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const ids = Piles.shown(pile);
+  for (let i = ids.length - 1; i >= 0; i--) {
+    const pic = groundPicture(ids[i]);
+    if (pic) ctx.drawImage(pic.img, px - pic.w / 2 + PILE_SHIFT[i][0], py - pic.h / 2 + PILE_SHIFT[i][1], pic.w, pic.h);
+  }
+}
+
+// The glint of a hiding place at screen point p: small four-pointed stars, in
+// the big pixels of the tile art, that take turns around the rock, bush or
+// tree. Each flares up and dies away, and before it is gone the next has
+// begun, so that some sparkle shows whenever the hiding place is on screen:
+// a single star that was dark most of the time was too easy to miss (user,
+// 2026-12-28). Each hiding place has its own beat (spot.phase), and half of
+// them have their stars the other way round. A star has a dark edge, to show
+// on snow and sand too.
+function drawGlint(spot, p, now) {
+  const s = SCALE, side = spot.phase < 0.5 ? -1 : 1;
+  TWINKLE_STARS.forEach(([dx, dy], k) => {
+    const t = (now / TWINKLE_MS + spot.phase + k / TWINKLE_STARS.length) % 1;
+    if (t >= TWINKLE_ON) return;
+    const arm = Math.round(TWINKLE_ARM * Math.sin(t / TWINKLE_ON * Math.PI));   // 0 pixels of the art to TWINKLE_ARM and back
+    const gx = Math.round(p.x) + side * dx * s, gy = Math.round(p.y) + dy * s;
+    ctx.fillStyle = 'rgba(0, 0, 20, 0.45)';
+    ctx.fillRect(gx - arm * s - 1, gy - 1, (2 * arm + 1) * s + 2, s + 2);
+    ctx.fillRect(gx - 1, gy - arm * s - 1, s + 2, (2 * arm + 1) * s + 2);
+    ctx.fillStyle = '#ffe9a0';
+    ctx.fillRect(gx - arm * s, gy, (2 * arm + 1) * s, s);
+    ctx.fillRect(gx, gy - arm * s, s, (2 * arm + 1) * s);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(gx, gy, s, s);
+  });
+}
+
+// The panel for a hiding place the player is looking at: what it is, what
+// catches the eye about it, and the choice of searching it or leaving it be.
+// It sits where the meeting panel does and is laid out like it.
+function drawLooking(vw, vh) {
+  if (!looking) return;
+  const panel = meetRect(vw, vh);
+  const { x, y, w, h } = panel;
+  ctx.fillStyle = 'rgba(0, 0, 20, 0.85)';
+  ctx.fillRect(x, y, w, h);
+
+  // Its picture: the rock, bush or tree itself. A tree is two tiles tall, so it is drawn smaller.
+  const boxW = 48, boxH = 64;
+  ctx.fillStyle = 'rgba(170, 170, 255, 0.12)';
+  ctx.fillRect(x + 8, y + 8, boxW, boxH);
+  const d = decorSprite(looking.spot.x, looking.spot.y);
+  if (d && images[d.sheet]) {
+    const size = 16 * (d.top ? 2 : 3), left = x + 8 + (boxW - size) / 2, top = y + 8 + boxH - size;
+    ctx.drawImage(images[d.sheet], d.sx, d.sy, 16, 16, left, top, size, size);
+    if (d.top) ctx.drawImage(images[d.top.sheet], d.top.sx, d.top.sy, 16, 16, left, top - size, size, size);
+  }
+
+  const buttons = meetButtons(panel);
+  drawMeetButton(buttons.leave, 'Leave');
+  if (!player.out) drawMeetButton(buttons.act, 'Search');
+
+  ctx.textAlign = 'left';
+  const tx = x + 66, room = buttons.leave.x - 8 - tx;
+  ctx.font = 'bold 14px monospace';
+  ctx.fillStyle = '#fd5';
+  ctx.fillText(looking.title, tx, y + 24, room);
+  ctx.font = '12px monospace';
+  ctx.fillStyle = '#aaf';
+  ctx.fillText('Might hide something', tx, y + 44, room);
+
+  ctx.fillStyle = '#dde';
+  const lines = wrapLines(looking.text, w - 20).slice(0, player.out ? 2 : 3);
+  for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], x + 10, y + 96 + i * 16, w - 20);
+  if (player.out) {
+    ctx.fillStyle = WARN_COLOR;
+    ctx.fillText('You are too weak to search.', x + 10, y + 96 + lines.length * 16, w - 20);
+  }
+}
+
 // A bar filled to `share` (0 to 1) of its length
 function drawBar(x, y, w, h, share, color) {
   ctx.fillStyle = BAR_BACK;
@@ -3600,14 +4290,15 @@ function drawHud(vw) {
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   if (coin) ctx.drawImage(coin, x + 3, line, ICON_PX, ICON_PX);
+  const load = Items.load(pack), most = carryLimit(), loadText = load + '/' + most;
+  const bagX = x + w - 6 - ctx.measureText(loadText).width - ICON_PX - 2, goldX = x + 3 + ICON_PX + 1;
   ctx.fillStyle = GOLD_COLOR;
-  ctx.fillText(String(pack.gold), x + 3 + ICON_PX + 1, line + 13);
-  const load = Items.load(pack);
+  ctx.fillText(String(pack.gold), goldX, line + 13, bagX - goldX - 3);   // a great deal of gold is squeezed, not drawn under the bag
   ctx.textAlign = 'right';
-  ctx.fillStyle = load >= Items.CARRY ? WARN_COLOR : '#aaf';
-  ctx.fillText(load + '/' + Items.CARRY, x + w - 6, line + 13);
+  ctx.fillStyle = load >= most ? WARN_COLOR : '#aaf';
+  ctx.fillText(loadText, x + w - 6, line + 13);
   if (meeting) ctx.globalAlpha = 0.4;
-  if (bag) ctx.drawImage(bag, x + w - 6 - ctx.measureText(load + '/' + Items.CARRY).width - ICON_PX - 2, line, ICON_PX, ICON_PX);
+  if (bag) ctx.drawImage(bag, bagX, line, ICON_PX, ICON_PX);
   ctx.globalAlpha = 1;
   ctx.font = '12px monospace';
   ctx.textBaseline = 'alphabetic';
@@ -3866,6 +4557,23 @@ function render() {
     if (img) ctx.drawImage(img, fx - PX_PER_TILE / 2, fy - PX_PER_TILE / 2, PX_PER_TILE, PX_PER_TILE);
   }
 
+  // Piles: what the player put down or had no room for
+  for (const pile of dropped.piles) drawPile(pile, vw, vh);
+
+  // Hiding places: stars that twinkle on a rock, a bush or a tree that has
+  // something about it, and a ring at the foot of the one being looked at
+  for (const spot of nearbySpots) {
+    const p = spotPoint(spot);
+    if (looking && looking.spot.id === spot.id) {
+      ctx.beginPath();
+      ctx.ellipse(Math.round(p.x), Math.round(p.y + PX_PER_TILE / 2 - 5), 22, 9, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fd5';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    drawGlint(spot, p, performance.now());
+  }
+
   // Draw the character and the creatures, the ones further north first so
   // that whoever stands in front overlaps whoever stands behind
   const nowMs = Date.now();
@@ -3924,6 +4632,7 @@ function render() {
   drawSiteLabels(vw, vh);
   drawCompass(vw, vh);
   drawMeeting(vw, vh);
+  drawLooking(vw, vh);
   drawHud(vw);
   drawBanner(vw);
 
@@ -3952,6 +4661,7 @@ function render() {
       `${TERRAIN_NAMES[cell.ter]} | Pop ${cell.pop}<br>` +
       `Quad: ${tileName(tLat, tLon)} | Tiles: ${Object.keys(binCache).length}<br>` +
       `Creatures near: ${nearbyCreatures.length}<br>` +
+      `Hiding places in view: ${spotsInView()}<br>` +
       screenDebugText() + '<br>' +
       gpsDebugText();
   }
@@ -3978,12 +4688,13 @@ function loop(timestamp) {
   const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
   lastTime = timestamp;
   // While the builder is open it covers the screen and the game waits.
-  // While the map, the pack or the trade screen is open it covers the screen too, but the game goes on under it.
+  // While the map, the pack, the trade screen or the screen for a pile is open it covers the screen too, but the game goes on under it.
   if (!building) {
     update(dt);
     if (map.open) drawMap(timestamp);
     else if (packUi.open) showPackTop();
     else if (tradeUi.open) showTradeTop();
+    else if (pileUi.open) showPileTop();
     else render();
   }
   requestAnimationFrame(loop);

@@ -190,16 +190,17 @@ function arrive(errand, siteId) {
   return 'done';
 }
 
-// Pay a finished errand into a pack. A thing there is no room for is paid as
-// what a merchant would give for it. Returns { gold, items: [id, ...],
-// instead: [id, ...] }: the gold paid in all, the things given, and the
-// things paid in gold instead. Pays nothing for an errand that is not done.
-function pay(errand, pack) {
+// Pay a finished errand into a pack that may weigh `carry` (see items.js). A
+// thing there is no room for is paid as what a merchant would give for it.
+// Returns { gold, items: [id, ...], instead: [id, ...] }: the gold paid in
+// all, the things given, and the things paid in gold instead. Pays nothing
+// for an errand that is not done.
+function pay(errand, pack, carry) {
   const paid = { gold: 0, items: [], instead: [] };
   if (errand.stage !== 'done') return paid;
   paid.gold = errand.reward.gold;
   for (const id of errand.reward.items) {
-    if (Items.add(pack, id, 1)) paid.items.push(id);
+    if (Items.add(pack, id, 1, carry)) paid.items.push(id);
     else {
       paid.instead.push(id);
       paid.gold += Items.offer(id);
