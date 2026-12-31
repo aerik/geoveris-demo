@@ -32,6 +32,15 @@ Last checked against the repository: 2026-12-27.
   `tools/make_snow_tiles.py`. The shapes are Kenney's; only the four colors differ.
 - **Used for:** snow ground in the prototype
 
+### Grass shore tiles (derived from the Kenney pack)
+
+- **Files:** `client/prototype/tiles/Grass.png`
+- **Based on:** the sand tiles of the Kenney Roguelike/RPG pack above (CC0)
+- **Changes:** recolored by `tools/make_grass_tiles.py` to the pack's own grass
+  green, with the rim in the earth colors of the pack's pond bank and one pixel
+  of its shallow water color added outside the rim. The shapes are Kenney's.
+- **Used for:** the edge of grass where it meets water (shores and marsh pools)
+
 ### DawnLike 16x16 Universal Rogue-like tileset v1.81
 
 - **Files:**

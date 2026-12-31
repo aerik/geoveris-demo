@@ -143,6 +143,9 @@ const AQUATIC = ['mermaid-001', 'mermaid-002', 'elemental-water-f-001'];
 //             ecology from the design notes: apex creatures where nobody
 //             goes, predators further in, scavengers and pests near people.
 //   friendly: as hostile, for this terrain only (FRIENDLY_ANYWHERE is added to it)
+// An entry can have a weight after it: [art, lowest, highest, weight], or
+// [art, weight] for a nuisance. One of weight 2 is picked twice as often as
+// one without (which is 1).
 // ============================================================
 const G = (name) => 'group:' + name;
 
@@ -162,9 +165,14 @@ const SPAWNS = {
     friendly: [],
   },
   plains: {
-    nuisance: ['rat', 'mole', 'bee', 'snake', 'ant', 'raven'],
-    hostile: [['lion-001', 0, 1], ['wolf', 0, 4], ['cobra', 0, 4], ['wildcat', 0, 5], ['snake-001', 0, 6],
-      ['jackal', 0, 8], [G('masked-m'), 3, 10], ['giant-rat', 3, 15]],
+    // 2026-12-30: with only masked men and giant rats where many people live, and only
+    // lions on the highest ground, a player met the same things over and over. So strays
+    // and cultists reach into the towns, wargs and orcs share the far wilds with the lion,
+    // masked men (the user's "bandits") come more often, and there are more pests.
+    nuisance: ['rat', 'mole', 'bee', 'snake', 'ant', 'raven', 'beetle', 'worm', 'lizard', 'fox'],
+    hostile: [['lion-001', 0, 1], ['warg', 0, 3], ['orc-001', 0, 4], ['wolf', 0, 4], ['cobra', 0, 4],
+      ['wildcat', 0, 8], ['snake-001', 0, 9], ['jackal', 0, 10], [G('cultist'), 0, 4], [G('cultist'), 8, 15],
+      [G('masked-m'), 3, 12, 2], ['giant-rat', 3, 15]],
     friendly: [['sheep-001', 2, 9]],
   },
   plateau: {
@@ -201,8 +209,120 @@ const FRIENDLY_ANYWHERE = [
   [G('fighter-m'), 2, 8], [G('fighter-f'), 2, 8], [G('mage-m'), 2, 7], [G('mage-f'), 2, 7], [G('bard'), 3, 15],
   [G('cleric-m'), 4, 15], [G('cleric-f'), 4, 15], [G('townfolk-adult-m'), 5, 15], [G('townfolk-adult-f'), 5, 15],
   [G('townfolk-elder-f'), 5, 15], ['cat-001', 6, 15], [G('townfolk-child-m'), 7, 15], [G('townfolk-child-f'), 7, 15],
-  [G('dancer-f'), 9, 15], [G('clown-m'), 10, 15], [G('aristocrate-m'), 10, 15], [G('aristocrate-f'), 10, 15],
+  // Entertainers and nobles are a rare sight: there are two pictures of a dancer to nineteen of a townswoman
+  [G('dancer-f'), 9, 15, 0.3], [G('clown-m'), 10, 15, 0.3], [G('aristocrate-m'), 10, 15, 0.5], [G('aristocrate-f'), 10, 15, 0.5],
 ];
+
+// What a cover adds to what lives on its terrain (see COVER in worldgen.js).
+// The lists are as in SPAWNS and are added to the terrain's own, and each of
+// their entries counts COVER_WEIGHT times, so that a wood is mostly wolves
+// and spiders but a giant rat of the plains still turns up in it.
+//   noFriendly: nobody friendly is met there; a hostile creature is, in their place
+const COVER_WEIGHT = 3;
+const COVER_SPAWNS = {
+  wooded: {
+    nuisance: ['fox', 'bat', 'beetle', 'raven'],
+    hostile: [['wolf', 0, 10], ['wildcat', 0, 11], ['spider-001', 0, 11], ['grass_spirit-001', 0, 8], [G('masked-m'), 2, 12],
+      ['orc-001', 0, 6], ['warg', 0, 4]],
+    friendly: [[G('ranger-m'), 0, 11, 0.5], [G('ranger-f'), 0, 11, 0.5]],
+  },
+  marsh: {
+    nuisance: ['snake', 'worm', 'gray-ooze', 'lizard'],
+    hostile: [['blue-jelly', 0, 15], ['snake-001', 0, 11], ['cobra', 0, 8], ['elemental-water-f-001', 0, 4]],
+    friendly: [],
+  },
+  scrub: {
+    nuisance: ['lizard', 'fire-ant', 'snake', 'beetle'],
+    hostile: [['jackal', 0, 12], ['cobra', 0, 10], ['lion-001', 0, 3], [G('masked-m'), 2, 12]],
+    friendly: [],
+  },
+  rocky: {
+    nuisance: ['beetle', 'bat', 'lizard', 'giant-bat'],
+    hostile: [['bat-001', 0, 12], ['shrump-001', 0, 9], ['spider-001', 0, 9], ['orc-001', 0, 8], ['elemental-earth-m-001', 0, 3]],
+    friendly: [],
+  },
+  blighted: {
+    nuisance: ['raven', 'worm', 'bat', 'rat'],
+    hostile: [['zombie-m-001', 0, 6], ['zombie-f-001', 0, 6], [G('ghost_maiden'), 0, 6], [G('cultist'), 0, 6], ['warg', 0, 4]],
+    friendly: [], noFriendly: true,
+  },
+  flowering: {
+    nuisance: [['bee', 3], 'ant', 'beetle'],
+    hostile: [['flower-001', 0, 12], ['flower-002', 0, 12], ['mushroom-001', 0, 12]],
+    friendly: [['sheep-001', 0, 10], ['poprigunchik-001', 0, 12], ['seed-001', 0, 12]],
+  },
+};
+// [[art, weight], ...] with each art once: the entries of `lists` that are right for population `pop`
+// (nuisances are right anywhere) and pass `fits`, the weights of the list at index n times scale[n]
+function gather(lists, scale, pop, fits) {
+  const out = [], at = {};
+  lists.forEach((list, n) => {
+    for (const e of list) {
+      const art = typeof e === 'string' ? e : e[0];
+      const ranged = typeof e !== 'string' && e.length >= 3;
+      if (ranged && (pop < e[1] || pop > e[2])) continue;
+      if (!fits(art)) continue;
+      const weight = (typeof e === 'string' ? 1 : ranged ? (e[3] === undefined ? 1 : e[3]) : e[1]) * scale[n];
+      if (at[art] === undefined) { at[art] = out.length; out.push([art, weight]); } else out[at[art]][1] += weight;
+    }
+  });
+  return out;
+}
+// What of `kind` ('nuisance', 'hostile' or 'friendly') can live on ground `here` (as ground() gives it): [[art, weight], ...]
+function livesOn(here, kind, fits) {
+  const table = SPAWNS[TERRAIN_GROUP[here.ter]];
+  const cover = COVER_SPAWNS[WG.COVERS[here.cover || 0]];
+  const lists = [table[kind]], scale = [1];
+  if (cover) { lists.push(cover[kind]); scale.push(COVER_WEIGHT); }
+  if (kind === 'friendly' && !here.water) { lists.push(FRIENDLY_ANYWHERE); scale.push(1); }
+  return gather(lists, scale, here.pop, fits);
+}
+// One of [[art, weight], ...] by roll (0 to 1)
+function weighted(options, roll) {
+  let total = 0;
+  for (const o of options) total += o[1];
+  let at = roll * total;
+  for (const o of options) { if (at < o[1]) return o[0]; at -= o[1]; }
+  return options[options.length - 1][0];
+}
+
+// What a kind of creature can be worth: [lowest level, highest level], for
+// the kinds that are hostile in the wild, hide, or live in a cave (asked for
+// by the user, 2026-12-29: "no level one lions"). The level still comes from
+// the ground; the kind is then picked from those that can be of that level,
+// so the small kinds are met near villages and the great ones far out. Pests
+// are always level 0 and people who mean no harm are not in it: any level.
+const KIND_LEVELS = {
+  'giant-rat': [0, 4], 'jackal': [1, 5], 'bat-001': [0, 5], 'giant-bat': [0, 4], 'blue-jelly': [0, 6],
+  'flower-001': [1, 5], 'flower-002': [1, 5], 'mushroom-001': [1, 5],
+  'snake-001': [2, 7], 'cobra': [2, 7], 'wildcat': [2, 7], 'grass_spirit-001': [2, 7],
+  'group:masked-m': [2, 9], 'group:pirate-f': [2, 9],
+  'wolf': [3, 9], 'spider-001': [3, 9], 'shrump-001': [3, 9], 'zombie-m-001': [3, 9], 'zombie-f-001': [3, 9],
+  'group:cultist': [3, 11], 'mermaid-001': [0, 12], 'mermaid-002': [0, 12],
+  'orc-001': [4, 11], 'winter-wolf': [4, 11], 'group:ghost_maiden': [5, 12],
+  'warg': [6, 13], 'lion-001': [7, 15],
+  'elemental-water-f-001': [8, 15], 'elemental-fire-f-001': [9, 15], 'elemental-earth-m-001': [9, 15],
+  'elemental-wind-m-001': [9, 15], 'giant-001': [10, 15],
+};
+// One of `options` (art ids, or [art, weight] pairs) for a creature of `level`,
+// and the level it then has: { art, level }. It is one of those whose range
+// holds the level, picked by roll (0 to 1). Where there is none, it is the kind that comes nearest
+// from below, at the top of its range: the creature is weaker than its ground,
+// never stronger. Where every kind there starts above the level it is null:
+// nothing of that kind lives there. (So the pools of a marsh near a village
+// are empty, the water elemental being the only thing that could be in them.)
+function kindFor(options, level, roll) {
+  const all = options.map(o => typeof o === 'string' ? [o, 1] : o);
+  const range = (o) => KIND_LEVELS[o[0]] || [0, MAX_LEVEL];
+  const fit = all.filter(o => level >= range(o)[0] && level <= range(o)[1]);
+  if (fit.length) return { art: weighted(fit, roll), level };
+  const below = all.filter(o => range(o)[1] < level);
+  if (below.length) {
+    const top = Math.max.apply(null, below.map(o => range(o)[1]));
+    return { art: weighted(below.filter(o => range(o)[1] === top), roll), level: top };
+  }
+  return null;
+}
 
 // Who lives at a site: [fewest, most] and the art to pick from
 const RESIDENTS = {
@@ -417,7 +537,7 @@ function create(world) {
     if (chunk.pending) return null;
     const i = (y - ky * C) * C + (x - kx * C);
     const fam = chunk.fam[i];
-    return { water: fam === FAM_DEEP || fam === FAM_WATER, ter: chunk.ter[i], pop: chunk.pop[i] };
+    return { water: fam === FAM_DEEP || fam === FAM_WATER, ter: chunk.ter[i], pop: chunk.pop[i], cover: chunk.cover ? chunk.cover[i] : 0 };
   }
 
   // The level of the ground at tile (x, y), where the population is `pop`, or
@@ -457,27 +577,28 @@ function create(world) {
     if (!insideSite) {
       const chance = chances(here.pop);
       const roll = hash(gx, gy, S_ROLL);
-      const kind = roll < chance.nuisance ? 'nuisance'
+      let kind = roll < chance.nuisance ? 'nuisance'
         : roll < chance.nuisance + chance.hostile ? 'hostile'
         : roll < chance.nuisance + chance.hostile + chance.friendly ? 'friendly' : null;
+      const cover = COVER_SPAWNS[WG.COVERS[here.cover]];
+      if (kind === 'friendly' && cover && cover.noFriendly) kind = 'hostile';
       if (kind) {
-        const table = SPAWNS[TERRAIN_GROUP[here.ter]];
         // What can be here: right kind, right population, and right for water or land
         const fits = (art) => (AQUATIC.indexOf(art) >= 0) === here.water;
-        let options;
-        if (kind === 'nuisance') options = table.nuisance.filter(fits);
-        else {
-          const list = kind === 'hostile' ? table.hostile
-            : here.water ? table.friendly : table.friendly.concat(FRIENDLY_ANYWHERE);
-          options = list.filter(e => here.pop >= e[1] && here.pop <= e[2] && fits(e[0])).map(e => e[0]);
-        }
+        const options = livesOn(here, kind, fits);
         if (options.length) {
           const level = kind === 'nuisance' ? 0 : groundLevel(x, y, here.pop);
           if (level === undefined) return undefined;
-          let art = options[Math.floor(hash(gx, gy, S_PICK) * options.length)];
+          const seed = Math.floor(hash(gx, gy, S_SEED) * 0x7fffffff);
+          let art = weighted(options, hash(gx, gy, S_PICK));
           if (kind === 'nuisance' && hash(gx, gy, S_RARE) * PLATINO_ODDS < 1) art = 'platino';
-          creature = makeCreature('c:' + key, art, kind, x, y,
-            Math.floor(hash(gx, gy, S_SEED) * 0x7fffffff), Math.floor(hash(gx, gy, S_VARIANT) * 256), null, level);
+          // A hostile one is of a kind that can be of its level (see KIND_LEVELS)
+          const of = kind === 'hostile' ? kindFor(options, wildLevel(level, seed), hash(gx, gy, S_PICK)) : null;
+          if (of) art = of.art;
+          if (of || kind !== 'hostile') {
+            creature = makeCreature('c:' + key, art, kind, x, y, seed, Math.floor(hash(gx, gy, S_VARIANT) * 256), null, level);
+            if (of) creature.level = of.level;
+          }
         }
       }
     }
@@ -522,15 +643,16 @@ function create(world) {
     const here = ground(x, y);
     if (!here) return undefined;
     if (here.water) return null;
-    const table = SPAWNS[TERRAIN_GROUP[here.ter]];
     const onLand = (art) => AQUATIC.indexOf(art) < 0;
-    const hostile = table.hostile.filter(e => here.pop >= e[1] && here.pop <= e[2] && onLand(e[0])).map(e => e[0]);
-    const pests = table.nuisance.filter(onLand);
-    const pest = !hostile.length || (pests.length > 0 && hash(seed, 0, S_LURK) < LURKER_PEST);
+    const hostile = livesOn(here, 'hostile', onLand), pests = livesOn(here, 'nuisance', onLand);
+    let pest = !hostile.length || (pests.length > 0 && hash(seed, 0, S_LURK) < LURKER_PEST);
+    let of = pest ? null : kindFor(hostile, wildLevel(placeLevel, seed), hash(seed, 1, S_LURK));
+    if (!pest && !of) pest = true;   // no hostile kind there can be of so low a level: a pest, then
     const options = pest ? pests : hostile;
     if (!options.length) return null;
-    const art = options[Math.floor(hash(seed, 1, S_LURK) * options.length)];
+    const art = of ? of.art : weighted(options, hash(seed, 1, S_LURK));
     const c = makeCreature(id, art, pest ? 'nuisance' : 'hostile', x, y, seed, Math.floor(hash(seed, 2, S_LURK) * 256), null, placeLevel);
+    if (of) c.level = of.level;
     c.role = 'lurker';
     return c;
   }
@@ -555,9 +677,13 @@ function create(world) {
       const count = def.count[0] + Math.floor(hash(sx, sy, S_RES_COUNT) * (def.count[1] - def.count[0] + 1));
       const reach = site.radius - 3;
       for (let n = 0; n < count; n++) {
-        const art = def.art[Math.floor(hash(sx * 31 + n, sy, S_RES_PICK) * def.art.length)];
+        // Those in a cave are of a kind that can be of the level of its ground (see KIND_LEVELS)
+        const of = def.kind === 'hostile' ? kindFor(def.art, level, hash(sx * 31 + n, sy, S_RES_PICK)) : null;
+        if (def.kind === 'hostile' && !of) continue;
+        const art = of ? of.art : def.art[Math.floor(hash(sx * 31 + n, sy, S_RES_PICK) * def.art.length)];
         const seed = Math.floor(hash(sx * 31 + n, sy, S_RES_SEED) * 0x7fffffff);
         const c = makeCreature('s:' + site.id + ':' + n, art, def.kind, site.x, site.y, seed, seed % 256, site, level);
+        if (of) c.level = of.level;
         // A home spot inside the clearing; a few tries to find free ground
         for (let t = 0; t < 8; t++) {
           const x = site.x + Math.floor((hash(sx * 31 + n, sy * 8 + t, S_RES_X) * 2 - 1) * reach);
@@ -745,7 +871,7 @@ const CreatureGen = {
   create, chances, moodAt, lineFor, nameOf, nameFor, isPerson, canTalk, canFight, canHeal, canTrade,
   MOODS, MOOD_ODDS, TEMPERAMENT, NAMES, LINES, MAX_LEVEL, VILLAGE_LEVEL, LEVEL_STEP, LEVEL_SPREAD, wildLevel, NOTICE, KEEP, GREET, CLOSE, CALM, ROAM,
   LURKER_PEST,
-  SPAWN_GRID, SPAWNS, FRIENDLY_ANYWHERE, RESIDENTS, MERCHANT_ART, TERRAIN_GROUP, MOVES, AQUATIC, ALL_ART, PLATINO_ODDS,
+  SPAWN_GRID, SPAWNS, COVER_SPAWNS, COVER_WEIGHT, livesOn, weighted, FRIENDLY_ANYWHERE, RESIDENTS, KIND_LEVELS, kindFor, MERCHANT_ART, TERRAIN_GROUP, MOVES, AQUATIC, ALL_ART, PLATINO_ODDS,
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = CreatureGen;

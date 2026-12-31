@@ -480,6 +480,9 @@ const K = (col, row) => ({ sheet: 'kenney', sx: col * KENNEY_STRIDE, sy: row * K
 // Snow tiles (tiles/Snow.png): the Kenney sand set recolored by
 // tools/make_snow_tiles.py, in a small sheet with the same 17px stride.
 const SNOW = (col, row) => ({ sheet: 'snow', sx: col * KENNEY_STRIDE, sy: row * KENNEY_STRIDE });
+// Edges of grass on water (tiles/Grass.png): the same sand set recolored to grass with an
+// earth bank by tools/make_grass_tiles.py, laid out as the snow sheet is.
+const GRASS = (col, row) => ({ sheet: 'grass', sx: col * KENNEY_STRIDE, sy: row * KENNEY_STRIDE });
 // A sprite two tiles tall, top tile at (col, row). The bottom tile is drawn on
 // the terrain tile and the top tile overlaps the tile to the north of it.
 const KTALL = (col, row) => ({ ...K(col, row + 1), top: K(col, row) });
@@ -503,6 +506,7 @@ const FILL_SPRITES = {
 // 3x3 patch, and of the 2x2 set of inner corners. All the sets are laid out alike.
 // `tile` is the sheet they are in, K if not given.
 const EDGE_ART = {
+  grass:  { patch: [2, 0],  inner: [0, 0], tile: GRASS },   // only ever on water: grass lies under all other ground
   sand:   { patch: [7, 21], inner: [5, 21] },
   dirt:   { patch: [7, 9],  inner: [5, 9] },
   meadow: { patch: [2, 15], inner: [0, 15] },
@@ -1637,7 +1641,7 @@ function tileAt(x, y) {
   const chunk = world.chunk(kx, ky);
   if (chunk.pending) return null;
   const i = (y - ky * CH) * CH + (x - kx * CH);
-  return { fam: chunk.fam[i], pop: chunk.pop[i], decor: chunk.decor[i] };
+  return { fam: chunk.fam[i], pop: chunk.pop[i], decor: chunk.decor[i], cover: chunk.cover[i] };
 }
 
 // True if something can lie on tile (x, y) to be picked up: open ground, not water, with nothing standing on it
@@ -4662,10 +4666,13 @@ function render() {
     const lat = (charPos.y / GEO_SCALE).toFixed(5);
     const lon = (charPos.x / GEO_SCALE).toFixed(5);
     const cell = lookupWorld(charPos.x, charPos.y);
+    // The cover of the ground underfoot (wooded, marsh, ...), when it is not the usual open ground
+    const under = tileAt(Math.floor(charPos.x), Math.floor(charPos.y));
+    const cover = under && under.cover ? WorldGen.COVERS[under.cover] + ', ' : '';
     const tLat = Math.floor(charPos.y / GEO_SCALE);
     const tLon = Math.floor(charPos.x / GEO_SCALE);
     debugEl.innerHTML = `${lat}°N, ${Math.abs(lon)}°W<br>` +
-      `${TERRAIN_NAMES[cell.ter]} | Pop ${cell.pop}<br>` +
+      `${cover}${TERRAIN_NAMES[cell.ter]} | Pop ${cell.pop}<br>` +
       `Quad: ${tileName(tLat, tLon)} | Tiles: ${Object.keys(binCache).length}<br>` +
       `Creatures near: ${nearbyCreatures.length}<br>` +
       `Hiding places in view: ${spotsInView()}<br>` +
@@ -4717,6 +4724,7 @@ async function init() {
   await Promise.all([
     loadImg('kenney', 'tiles/Kenney.png'),
     loadImg('snow', 'tiles/Snow.png'),
+    loadImg('grass', 'tiles/Grass.png'),
     loadImg('character', '../sprites/base/human/base-f-light.png'),   // the plain body, used if the character parts will not load
     loadCreatureArt(),
     loadCharacterArt(),

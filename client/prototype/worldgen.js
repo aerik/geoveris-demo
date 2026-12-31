@@ -32,6 +32,7 @@ const WARP_AMP = 48;       // tiles; how far a cell border can be pushed
 const PATCH_SCALE = 32;    // tiles; typical size of ground patches
 const WEAR_SCALE = 20;     // tiles; typical size of worn ground near people
 const GROVE_SCALE = 26;    // tiles; typical size of groves and clearings
+const COVER_SCALE = 140;   // tiles; typical size of a stretch of woods, marsh and the like (see COVER)
 
 const SITE_GRID = 200;     // tiles; the world is cut into squares this size, at most one site in each
 const SITE_MARGIN = 30;    // tiles; a site's center keeps this far from the edge of its square,
@@ -42,12 +43,14 @@ const MAX_SITES = 4096;    // cached squares before the oldest is dropped
 const S_WARP_X = 11, S_WARP_Y = 12, S_GROVE = 30, S_PATCH = 40, S_DECOR = 50,
       S_PICK = 51, S_VARIANT = 52, S_WEAR = 60, S_QUANTILE = 999,
       S_SITE = 70, S_SITE_X = 71, S_SITE_Y = 72, S_SITE_SIZE = 73, S_SITE_NAME = 74,
-      S_SITE_EDGE = 75, S_SITE_ITEM = 76;
+      S_SITE_EDGE = 75, S_SITE_ITEM = 76, S_SITE_TREE = 77,
+      S_COVER = 200;   // and two channels for each cover after it, to 213
 
 // Ground families. A family's position here is its number in chunk data and
 // in the hash channels, so do not reorder this list: that would reshuffle the world.
 const FAMILIES = ['deep', 'water', 'snow', 'grass', 'sand', 'dirt', 'meadow', 'stone'];
-const HAS_EDGES = [false, false, true, false, true, true, true, true];
+// Grass has had edge art since 2026-12-30 (tiles/Grass.png): it lies only on water, so it is what rounds a shore or a pool.
+const HAS_EDGES = [false, false, true, true, true, true, true, true];
 const F = {};
 FAMILIES.forEach((name, i) => { F[name] = i; });
 
@@ -184,6 +187,10 @@ function vegetationFactor(pop) {
 // ============================================================
 function decorFor(t, fam) {
   const trees = t.trees || 0, rocks = t.rocks || 0, flowers = t.flowers || 0;
+  // What a cover changes besides those (see COVER): how many bushes and plants
+  // (1 is the usual), how many dead trees on dirt, and bare for ground where nothing green grows
+  const bushes = t.bushes === undefined ? 1 : t.bushes, plants = t.plants === undefined ? 1 : t.plants;
+  const dead = t.dead === undefined ? 0.006 : t.dead, green = t.bare ? 0 : 1;
   const round = t.kind === 'round' || t.kind === 'mixed';
   const pine = t.kind === 'pine' || t.kind === 'mixed';
   const share = t.kind === 'mixed' ? 0.5 : 1;
@@ -193,23 +200,23 @@ function decorFor(t, fam) {
   if (fam === F.grass) {
     if (round) add(trees * share, D.roundTrees, true);
     if (pine) add(trees * share, D.pines, true);
-    add(0.025, D.bushes, true);
-    add(0.04, D.plants, true);
-    add(flowers, D.flowers, true);
+    add(0.025 * bushes * green, D.bushes, true);
+    add(0.04 * plants * green, D.plants, true);
+    add(flowers * green, D.flowers, true);
     add(rocks * 0.5, D.grassStones, false);
     add(rocks * 0.5, D.mossyGrayRocks, false);
   } else if (fam === F.meadow) {
     // Light green trees and bushes all but vanish on meadow, so only dark ones here
     if (round) add(trees * share, D.darkRoundTrees, true);
     if (pine) add(trees * share, D.darkPines, true);
-    add(0.03, D.darkBushes, true);
-    add(0.02, D.plants, true);
+    add(0.03 * bushes * green, D.darkBushes, true);
+    add(0.02 * plants * green, D.plants, true);
     add(rocks, D.mossyGrayRocks, false);
   } else if (fam === F.dirt) {
-    add(t.arid ? 0.02 : 0.01, t.arid ? D.scrub : D.plants, true);
+    add((t.arid ? 0.02 : 0.01) * plants * green, t.arid ? D.scrub : D.plants, true);
     add(0.01 + rocks * 0.6, D.brownRocks, false);
     add(rocks * 0.4, D.mossyBrownRocks, false);
-    add(0.006, D.deadTrees, false);
+    add(dead, D.deadTrees, false);
   } else if (fam === F.stone) {
     // Gray rocks are the same gray as stone ground, so brown and mossy ones here
     add(0.06 + rocks, D.rubble, false);
@@ -218,7 +225,7 @@ function decorFor(t, fam) {
     add(trees * 0.15, D.darkPines, true);
   } else if (fam === F.sand) {
     add(0.008, D.brownRocks, false);
-    add(t.arid ? 0.012 : 0.008, t.arid ? D.scrub : D.plants, true);
+    add((t.arid ? 0.012 : 0.008) * plants * green, t.arid ? D.scrub : D.plants, true);
   } else if (fam === F.snow) {
     add(0.04, D.grayRocks, false);
     add(0.015, D.brownRocks, false);
@@ -228,14 +235,100 @@ function decorFor(t, fam) {
   return out;
 }
 
-const DECOR_TABLE = [];
-for (let ter = 0; ter < TERRAIN.length; ter++)
-  for (let fam = 0; fam < FAMILIES.length; fam++)
-    DECOR_TABLE.push(decorFor(TERRAIN[ter], fam));
+// ============================================================
+// COVER
+// A stretch of ground of one terrain type can be of another character than
+// the usual: wooded plains, rocky hills. The geodata knows nothing of this;
+// it is made up from noise, in stretches COVER_SCALE tiles or so across, the
+// same for every player. Asked for by the user (2026-12-30), who set the
+// share of woods: about 30% of plains, hills and mountains, and wooded means
+// many more trees, not a tile of trees on every tile.
+//   COVERS       the covers; a tile stores its number (0 is open, the usual)
+//   COVER_SHARE  for each terrain type, [cover, share of its area], in the
+//                order they are tried; what is left is open
+//   COVER_MAX_POP a cover found only where the population is this or lower
+//   COVER_DEF    what a cover makes of a terrain type (see TERRAIN for the
+//                fields; bushes and plants are times the usual, dead is the
+//                chance of a dead tree on dirt, bare means nothing green, and
+//                a patch can have its own size after its share)
+// ============================================================
+const COVERS = ['open', 'wooded', 'marsh', 'scrub', 'rocky', 'blighted', 'flowering'];
+const CV = {};
+COVERS.forEach((name, i) => { CV[name] = i; });
+const WOODED = 0.30;
+const MARSH_POOL = 9;      // tiles; typical size of a pool in a marsh, where other patches are PATCH_SCALE
+const COVER_SHARE = [
+  /*  0 Deep ocean       */ [],
+  /*  1 Shallow water    */ [],
+  /*  2 Tidal flat       */ [['marsh', 0.25]],
+  /*  3 Flatlands        */ [['wooded', WOODED], ['marsh', 0.10], ['flowering', 0.08], ['blighted', 0.04]],
+  /*  4 Plains           */ [['wooded', WOODED], ['flowering', 0.08], ['marsh', 0.05], ['scrub', 0.05], ['blighted', 0.04]],
+  /*  5 High plains      */ [['wooded', WOODED], ['scrub', 0.12], ['flowering', 0.05], ['blighted', 0.04]],
+  /*  6 Plateau          */ [['scrub', 0.30], ['rocky', 0.12], ['blighted', 0.05]],
+  /*  7 Rolling hills    */ [['wooded', WOODED], ['flowering', 0.08], ['rocky', 0.06], ['blighted', 0.04]],
+  /*  8 Foothills        */ [['wooded', WOODED], ['rocky', 0.10], ['flowering', 0.05], ['blighted', 0.04]],
+  /*  9 Rugged lowlands  */ [['wooded', WOODED], ['rocky', 0.15], ['scrub', 0.08], ['blighted', 0.05]],
+  /* 10 Mountain valleys */ [['wooded', WOODED], ['rocky', 0.10], ['flowering', 0.06], ['blighted', 0.04]],
+  /* 11 Rugged mountains */ [['wooded', WOODED], ['rocky', 0.20], ['blighted', 0.04]],
+  /* 12 Alpine meadow    */ [['flowering', 0.15], ['rocky', 0.15]],
+  /* 13 Alpine slopes    */ [['rocky', 0.20]],
+  /* 14 Extreme peaks    */ [],
+  /* 15 Impassable       */ [],
+];
+const COVER_MAX_POP = { blighted: 6 };   // nobody lives by a blighted place
+const COVER_DEF = {
+  open: (t) => t,
+  wooded: (t) => Object.assign({}, t, { trees: 0.22, kind: t.kind || 'round', bushes: 2 }),
+  marsh: (t) => Object.assign({}, t, { ground: 'grass', patches: [['water', 0.26, MARSH_POOL], ['meadow', 0.15]],
+    trees: (t.trees || 0) * 0.5, plants: 3, rocks: 0.002, flowers: 0.01 }),
+  scrub: (t) => Object.assign({}, t, { ground: 'dirt', patches: [['sand', 0.20], ['grass', 0.12]],
+    trees: 0.003, arid: true, plants: 4, rocks: Math.max(t.rocks || 0, 0.015), flowers: 0 }),
+  rocky: (t) => Object.assign({}, t, { patches: [['stone', 0.30]].concat(t.patches.filter(p => p[0] !== 'stone')),
+    rocks: (t.rocks || 0) * 2 + 0.04 }),
+  blighted: (t) => Object.assign({}, t, { ground: 'dirt', patches: [['stone', 0.10]], trees: 0, flowers: 0,
+    bare: true, dead: 0.09, rocks: Math.max(t.rocks || 0, 0.02) }),
+  flowering: (t) => Object.assign({}, t, { ground: 'grass', patches: [['meadow', 0.25]], trees: (t.trees || 0) * 0.5,
+    kind: t.kind || 'round', flowers: 0.22, rocks: (t.rocks || 0) * 0.3 }),
+};
+// The terrain types as each cover makes them: COVERED[cover * 16 + terrain type]
+const COVERED = [];
+for (let cover = 0; cover < COVERS.length; cover++)
+  for (let ter = 0; ter < TERRAIN.length; ter++)
+    COVERED.push(COVER_DEF[COVERS[cover]](TERRAIN[ter]));
+// The noise level over which a terrain type has each of its covers. The
+// covers have a noise field each, so one that is tried later is found only
+// where the earlier ones are not: its level is set for its share of what they leave.
+const COVER_LEVELS = COVER_SHARE.map(list => {
+  let left = 1;
+  return list.map(e => {
+    const level = coverThreshold(Math.min(1, e[1] / left));
+    left -= e[1];
+    return { cover: CV[e[0]], level, maxPop: COVER_MAX_POP[e[0]] === undefined ? 15 : COVER_MAX_POP[e[0]] };
+  });
+});
+// The cover of tile (x, y), where the terrain type is `ter` and the population `pop`
+function coverOf(x, y, ter, pop) {
+  const list = COVER_LEVELS[ter];
+  for (let i = 0; i < list.length; i++) {
+    if (pop <= list[i].maxPop && fnoise(x, y, COVER_SCALE, S_COVER + list[i].cover * 2) > list[i].level) return list[i].cover;
+  }
+  return 0;
+}
 
-// Patch thresholds per terrain, worked out once
-const PATCHES = TERRAIN.map(t => t.patches.map(p => ({ fam: F[p[0]], level: coverThreshold(p[1]) })));
-const GROUND = TERRAIN.map(t => F[t.ground]);
+// What can stand on a tile: DECOR_TABLE[(cover * 16 + terrain type) * families + family]
+const DECOR_TABLE = [];
+for (let i = 0; i < COVERED.length; i++)
+  for (let fam = 0; fam < FAMILIES.length; fam++)
+    DECOR_TABLE.push(decorFor(COVERED[i], fam));
+
+// Patch thresholds and main ground per cover and terrain type, worked out once
+const PATCHES = COVERED.map(t => t.patches.map(p => ({ fam: F[p[0]], level: coverThreshold(p[1]), scale: p[2] || PATCH_SCALE })));
+const GROUND = COVERED.map(t => F[t.ground]);
+
+// In a village that stands in the woods a few trees are left standing in the
+// clearing (user, 2026-12-30): this chance per tile, away from the signpost
+// and from what stands there.
+const SITE_TREE_CHANCE = 0.03, SITE_TREE_CLEAR = 4;
 
 // ============================================================
 // SITES
@@ -423,7 +516,8 @@ function create(lookup) {
     const x = cx * COARSE + 1, y = cy * COARSE + 1;
     const cell = sample(x, y);
     const ter = cell.ter, pop = cell.pop;
-    let fam = GROUND[ter];
+    const cover = coverOf(x, y, ter, pop), kind = cover * TERRAIN.length + ter;
+    let fam = GROUND[kind];
 
     let patched = false;
     // Worn ground where people are: bare dirt, more of it the denser the place
@@ -437,9 +531,9 @@ function create(lookup) {
     // Natural patches. Each family has its own noise field, shared by all
     // terrain types, so a patch carries on across a terrain border.
     if (!patched) {
-      const patches = PATCHES[ter];
+      const patches = PATCHES[kind];
       for (let i = 0; i < patches.length; i++) {
-        if (fnoise(x, y, PATCH_SCALE, S_PATCH + patches[i].fam * 2) > patches[i].level) {
+        if (fnoise(x, y, patches[i].scale, S_PATCH + patches[i].fam * 2) > patches[i].level) {
           fam = patches[i].fam;
           break;
         }
@@ -459,6 +553,7 @@ function create(lookup) {
     out.fam = fam;
     out.ter = ter;
     out.pop = pop;
+    out.cover = cover;
     out.site = site || null;
     out.pending = !!cell.pending || siteUnknown;
   }
@@ -466,9 +561,9 @@ function create(lookup) {
   function build(kx, ky) {
     const n = CHUNK / COARSE;      // blocks per chunk side
     const g = n + 2;               // plus a one-block border, for neighbors
-    const cfam = new Int8Array(g * g), cter = new Uint8Array(g * g), cpop = new Uint8Array(g * g);
+    const cfam = new Int8Array(g * g), cter = new Uint8Array(g * g), cpop = new Uint8Array(g * g), ccover = new Uint8Array(g * g);
     const csite = new Array(g * g);
-    const info = { fam: 0, ter: 0, pop: 0, site: null, pending: false };
+    const info = { fam: 0, ter: 0, pop: 0, cover: 0, site: null, pending: false };
     let pending = false;
     for (let j = 0; j < g; j++) {
       for (let i = 0; i < g; i++) {
@@ -476,6 +571,7 @@ function create(lookup) {
         cfam[j * g + i] = info.fam;
         cter[j * g + i] = info.ter;
         cpop[j * g + i] = info.pop;
+        ccover[j * g + i] = info.cover;
         csite[j * g + i] = info.site;
         if (info.pending) pending = true;
       }
@@ -492,6 +588,7 @@ function create(lookup) {
       pick: new Uint8Array(size),    // 0-255, for picking a sprite within the decor set
       ter: new Uint8Array(size),
       pop: new Uint8Array(size),
+      cover: new Uint8Array(size),   // index into COVERS, 0 for open ground
     };
 
     // Family of the tile at chunk-local (tx, ty); may reach one tile outside the chunk
@@ -502,7 +599,7 @@ function create(lookup) {
         const i = ty * CHUNK + tx;
         const wx = kx * CHUNK + tx, wy = ky * CHUNK + ty;
         const ci = ((ty >> 1) + 1) * g + (tx >> 1) + 1;
-        const fam = cfam[ci], ter = cter[ci], pop = cpop[ci];
+        const fam = cfam[ci], ter = cter[ci], pop = cpop[ci], cover = ccover[ci];
 
         // Edge shape: a neighbor that lies lower (see LAYERS) counts as open ground
         let edge = EDGE_FILL, under = -1;
@@ -529,9 +626,20 @@ function create(lookup) {
         // Inside a site clearing nothing grows; only the site's own structures stand there.
         let decor = 0;
         const site = csite[ci];
-        const list = DECOR_TABLE[ter * FAMILIES.length + fam];
+        const list = DECOR_TABLE[(cover * TERRAIN.length + ter) * FAMILIES.length + fam];
         if (site) {
-          decor = site.items.get(itemKey(wx - site.x, wy - site.y)) || 0;
+          const dx = wx - site.x, dy = wy - site.y;
+          decor = site.items.get(itemKey(dx, dy)) || 0;
+          // A village in the woods keeps a few trees. None near the signpost, where the
+          // merchant stands, and none beside or just south of what stands there: a tree
+          // is drawn two tiles tall and would cover it.
+          if (!decor && cover === CV.wooded && site.type === 'village' && edge === EDGE_FILL
+              && dx * dx + dy * dy >= SITE_TREE_CLEAR * SITE_TREE_CLEAR && hash(wx, wy, S_SITE_TREE) < SITE_TREE_CHANCE) {
+            let free = true;
+            for (let oy = -1; oy <= 2 && free; oy++)
+              for (let ox = -1; ox <= 1; ox++) if (site.items.has(itemKey(dx + ox, dy + oy))) { free = false; break; }
+            if (free) decor = COVERED[ter].kind === 'pine' ? D.pines : D.roundTrees;
+          }
         } else if (list.length) {
           const grove = fnoise(wx, wy, GROVE_SCALE, S_GROVE);
           const lush = grove * grove * 3.6 * vegetationFactor(pop);
@@ -555,6 +663,7 @@ function create(lookup) {
         c.pick[i] = Math.floor(hash(wx, wy, S_PICK) * 256);
         c.ter[i] = ter;
         c.pop[i] = pop;
+        c.cover[i] = cover;
       }
     }
     return c;
@@ -578,7 +687,7 @@ function create(lookup) {
   // Ground family of tile (x, y), for drawing a map: what chunk() says the
   // ground there is, without working out the edges and decorations around it.
   // -1 if the geodata needed to decide has not loaded yet.
-  const probe = { fam: 0, ter: 0, pop: 0, site: null, pending: false };
+  const probe = { fam: 0, ter: 0, pop: 0, cover: 0, site: null, pending: false };
   function groundAt(x, y) {
     coarse(Math.floor(x / COARSE), Math.floor(y / COARSE), probe);
     return probe.pending ? -1 : probe.fam;
@@ -595,7 +704,7 @@ function create(lookup) {
 
 const WorldGen = {
   create, hash, vnoise, fnoise,
-  CHUNK, FAMILIES, HAS_EDGES, LAYERS, RANK, DECOR_KEYS, TERRAIN, SITE_GRID, SITE_TYPES, SITE_NAMES, siteChances, siteName, itemKey,
+  CHUNK, FAMILIES, HAS_EDGES, LAYERS, RANK, DECOR_KEYS, TERRAIN, COVERS, COVER_SHARE, COVER_MAX_POP, COVER_SCALE, coverOf, SITE_GRID, SITE_TYPES, SITE_NAMES, siteChances, siteName, itemKey,
   EDGE_FILL, EDGE_HOLE_SE, EDGE_HOLE_SW, EDGE_HOLE_NE, EDGE_HOLE_NW,
 };
 
