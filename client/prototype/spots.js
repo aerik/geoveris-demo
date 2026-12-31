@@ -1,12 +1,13 @@
 /**
  * Geoveris hiding places (prototype).
  *
- * Says which rocks, bushes and trees have something hidden in them on a given
- * day, and what a player who searches one finds: a thing, a creature that was
- * hiding there, or nothing after all.
+ * Says which rocks, bushes, trees and stretches of water have something hidden
+ * in them on a given day, and what a player who searches one finds: a thing, a
+ * creature that was hiding there, or nothing after all.
  *
  * The world is cut into squares, and on any one day some squares have one
- * hiding place: one of the rocks, bushes or trees that worldgen.js put there.
+ * hiding place: one of the rocks, bushes or trees that worldgen.js put there,
+ * or a tile of its water (asked for by the user, 2026-12-31).
  * The next day they are somewhere else. Like the world, the creatures and the
  * things lying on the ground, a hiding place and what it holds are a pure
  * function of where and when, so every player sees the same ones and a
@@ -18,7 +19,7 @@
  *   id      names it among that day's: the square it is in
  *   x, y    the tile of the rock, bush or tree
  *   decor   what stands on that tile, as worldgen.js numbers it
- *   kind    'bush', 'rock', 'stones', 'deadTree' or 'tree'
+ *   kind    'bush', 'rock', 'stones', 'deadTree' or 'tree'; in water 'water' or 'waterRock'
  *   seed    an integer; decides what it holds
  *   phase   0 up to 1, so that hiding places do not all glint at once
  *
@@ -55,16 +56,23 @@ const SITE_CLEARANCE = 2;       // tiles; nothing within this of a site's cleari
 // hold nothing. Set by the user (2026-12-28): half a creature, a quarter
 // gold or an item, a quarter nothing.
 const HOLDS = [['thing', 0.25], ['creature', 0.5]];
+// A square with water in it has its hiding place in the water on some days:
+// WATER_PULL times as often as the share of its tiles that are water, and
+// always if nothing on its land can hide a thing. A pond of 80 tiles in a
+// square of 784 is a tenth of it, so three days in ten. Only shallow water
+// counts; nothing is hidden in the deep.
+const WATER_PULL = 3;
 const MAX_SQUARES = 1024;       // squares kept ready before the oldest is dropped
 
 // Hash channels (worldgen.js uses numbers below 80 and 999, creaturegen.js 80 to 106, combat.js 110 to 114,
 // items.js 120 to 127, errands.js 130 to 136)
-const S_SPOT = 140, S_WHICH = 141, S_SEED = 142, S_PHASE = 143, S_HOLDS = 144, S_LINE = 145;
+const S_SPOT = 140, S_WHICH = 141, S_SEED = 142, S_PHASE = 143, S_HOLDS = 144, S_LINE = 145, S_WET = 146;
 
 // ============================================================
 // WHAT CAN HIDE SOMETHING
 // Which of the things worldgen.js stands on a tile, and what kind of hiding
-// place each makes. Rocks in water are left out: nobody wades in to search them.
+// place each makes on land. In shallow water a tile is a hiding place of kind
+// 'water', or 'waterRock' if a rock stands in it.
 // ============================================================
 const KIND_OF = {
   bushes: 'bush', darkBushes: 'bush', scrub: 'bush',
@@ -78,6 +86,7 @@ const KIND_AT = WG.DECOR_KEYS.map(key => KIND_OF[key]);
 // Trees can stand two tiles tall, and the crown of one is drawn over the tile
 // to its north. A rock or a bush on that tile is hidden behind the tree, so
 // it is not a hiding place: its glint would seem to be the tree's.
+const WATER_ROCKS = WG.DECOR_KEYS.indexOf('waterRocks');
 const TALL_AT = WG.DECOR_KEYS.map(key => KIND_OF[key] === 'tree' || KIND_OF[key] === 'deadTree');
 
 // What is said of each kind.
@@ -117,6 +126,18 @@ const KINDS = {
     look: ['Something glints among the roots.', 'The earth between the roots has been dug at.'],
     heard: ['You hear a rustling among the roots.', 'Something stirs among the roots.'],
     empty: ['Roots and earth, and nothing more.', 'Only an old bird nest, fallen from above.'],
+  },
+  water: {
+    name: 'water', at: 'under the water', near: 'in the water',
+    look: ['Something glints under the water.', 'Something pale lies on the bottom.'],
+    heard: ['Bubbles rise where nothing should be breathing.', 'The water stirs, though there is no wind.'],
+    empty: ['Only a smooth stone, bright while it is wet.', 'Mud and a few water weeds.'],
+  },
+  waterRock: {
+    name: 'rock in the water', at: 'under the rock in the water', near: 'by a rock in the water',
+    look: ['Something glints in the water at the foot of the rock.', 'Something is wedged under the rock, below the waterline.'],
+    heard: ['Something splashes behind the rock.', 'Ripples spread from the rock, though nothing fell in.'],
+    empty: ['Only weed and a few snails.', 'The water under the rock is empty.'],
   },
 };
 
@@ -217,8 +238,8 @@ function create(world, creatures) {
     let spot = null;
     if (hash(p, q, S_SPOT) < SPOT_CHANCE) {
       // Every rock, bush and tree of the square that is not at a site and not
-      // hidden behind a tree, row by row
-      const found = [];
+      // hidden behind a tree, row by row; and every tile of its shallow water
+      const found = [], wet = [];
       const x0 = gx * SPOT_GRID, y0 = gy * SPOT_GRID;
       let chunk = null, chunkX = NaN, chunkY = NaN, site = null, siteX = NaN, siteY = NaN;
       for (let y = y0; y < y0 + SPOT_GRID; y++) {
@@ -232,7 +253,8 @@ function create(world, creatures) {
           }
           const i = (y - ky * C) * C + (x - kx * C);
           const decor = chunk.decor[i];
-          if (!KIND_AT[decor] || chunk.fam[i] === FAM_DEEP || chunk.fam[i] === FAM_WATER) continue;
+          const water = chunk.fam[i] === FAM_WATER;
+          if (chunk.fam[i] === FAM_DEEP || (!water && !KIND_AT[decor])) continue;
           const sx = Math.floor(x / WG.SITE_GRID), sy = Math.floor(y / WG.SITE_GRID);
           if (sx !== siteX || sy !== siteY) {
             site = world.siteAt(sx, sy);
@@ -247,14 +269,17 @@ function create(world, creatures) {
           const south = decorAt(x, y - 1);
           if (south < 0) return undefined;
           if (TALL_AT[south]) continue;
-          found.push(x, y, decor);
+          (water ? wet : found).push(x, y, decor);
         }
       }
-      const n = found.length / 3;
-      if (n) {
-        const k = 3 * Math.floor(hash(p, q, S_WHICH) * n);
+      const n = found.length / 3, w = wet.length / 3;
+      const inWater = w > 0 && (n === 0 || hash(p, q, S_WET) < WATER_PULL * w / (SPOT_GRID * SPOT_GRID));
+      const from = inWater ? wet : found;
+      if (from.length) {
+        const k = 3 * Math.floor(hash(p, q, S_WHICH) * (from.length / 3));
         spot = {
-          id: gx + ',' + gy, day, x: found[k], y: found[k + 1], decor: found[k + 2], kind: KIND_AT[found[k + 2]],
+          id: gx + ',' + gy, day, x: from[k], y: from[k + 1], decor: from[k + 2],
+          kind: inWater ? (from[k + 2] === WATER_ROCKS ? 'waterRock' : 'water') : KIND_AT[from[k + 2]],
           seed: Math.floor(hash(p, q, S_SEED) * 0x7fffffff), phase: hash(p, q, S_PHASE),
         };
       }
@@ -325,7 +350,7 @@ function create(world, creatures) {
 
 const Spots = {
   create, holds, heard, HEARD_SHARE, NOTICES, NOTICE_MOST, nameOf, noticeText, lookText, emptyText, foundText, fullText, flushText,
-  KINDS, KIND_OF, HOLDS, VERSION, SPOT_GRID, SPOT_CHANCE, SITE_CLEARANCE,
+  KINDS, KIND_OF, HOLDS, VERSION, SPOT_GRID, SPOT_CHANCE, SITE_CLEARANCE, WATER_PULL,
 };
 
 if (NODE) module.exports = Spots;

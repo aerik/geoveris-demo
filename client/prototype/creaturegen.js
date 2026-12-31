@@ -277,6 +277,12 @@ function livesOn(here, kind, fits) {
   if (kind === 'friendly' && !here.water) { lists.push(FRIENDLY_ANYWHERE); scale.push(1); }
   return gather(lists, scale, here.pop, fits);
 }
+// What hides in shallow water besides the kinds that live in it (mermaids and
+// the like): land kinds that lie in wait there. [[art, weight], ...] as
+// livesOn() gives. A marsh pool near a village would hold nothing otherwise,
+// its only dweller being the water elemental, which is never of a low level.
+const WATER_HIDERS = [['blue-jelly', 2], ['snake-001', 1]];
+const WATER_PESTS = [['snake', 2], ['gray-ooze', 1], ['worm', 1]];
 // One of [[art, weight], ...] by roll (0 to 1)
 function weighted(options, roll) {
   let total = 0;
@@ -634,17 +640,18 @@ function create(world) {
 
   // The creature that was hiding at tile (x, y) and has been flushed out (see
   // spots.js): most often one of the hostile kinds that live on that ground,
-  // otherwise one of its pests. Null where nothing of the land can hide
-  // (water), or undefined if the geodata there has not loaded yet. `id` names
+  // otherwise one of its pests. In water it is one of the water kinds that
+  // live there or one of WATER_HIDERS, or a pest of WATER_PESTS. Undefined if
+  // the geodata there has not loaded yet. `id` names
   // it, `seed` is the hiding place's for the day, and placeLevel is the level
   // of the ground there, as groundLevel() gives it or lower. It wanders
   // around the place it hid in, as a wild creature does around its home.
   function lurker(id, x, y, seed, placeLevel) {
     const here = ground(x, y);
     if (!here) return undefined;
-    if (here.water) return null;
-    const onLand = (art) => AQUATIC.indexOf(art) < 0;
-    const hostile = livesOn(here, 'hostile', onLand), pests = livesOn(here, 'nuisance', onLand);
+    const onLand = (art) => AQUATIC.indexOf(art) < 0, inWater = (art) => AQUATIC.indexOf(art) >= 0;
+    const hostile = here.water ? livesOn(here, 'hostile', inWater).concat(WATER_HIDERS) : livesOn(here, 'hostile', onLand);
+    const pests = here.water ? WATER_PESTS : livesOn(here, 'nuisance', onLand);
     let pest = !hostile.length || (pests.length > 0 && hash(seed, 0, S_LURK) < LURKER_PEST);
     let of = pest ? null : kindFor(hostile, wildLevel(placeLevel, seed), hash(seed, 1, S_LURK));
     if (!pest && !of) pest = true;   // no hostile kind there can be of so low a level: a pest, then
