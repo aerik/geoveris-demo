@@ -278,7 +278,8 @@ const COVER_SHARE = [
 const COVER_MAX_POP = { blighted: 6 };   // nobody lives by a blighted place
 const COVER_DEF = {
   open: (t) => t,
-  wooded: (t) => Object.assign({}, t, { trees: 0.22, kind: t.kind || 'round', bushes: 2 }),
+  // 0.22 until 2026-12-31, when the user asked for more trees in the woods
+  wooded: (t) => Object.assign({}, t, { trees: 0.30, kind: t.kind || 'round', bushes: 2 }),
   marsh: (t) => Object.assign({}, t, { ground: 'grass', patches: [['water', 0.26, MARSH_POOL], ['meadow', 0.15]],
     trees: (t.trees || 0) * 0.5, plants: 3, rocks: 0.002, flowers: 0.01 }),
   scrub: (t) => Object.assign({}, t, { ground: 'dirt', patches: [['sand', 0.20], ['grass', 0.12]],
@@ -642,7 +643,8 @@ function create(lookup) {
           }
         } else if (list.length) {
           const grove = fnoise(wx, wy, GROVE_SCALE, S_GROVE);
-          const lush = grove * grove * 3.6 * vegetationFactor(pop);
+          // A wood is not thinned out where people live: it was a third as thick in a town as in the wild
+          const lush = grove * grove * 3.6 * (cover === CV.wooded ? Math.max(1, vegetationFactor(pop)) : vegetationFactor(pop));
           let roll = hash(wx, wy, S_DECOR);
           for (let k = 0; k < list.length; k++) {
             const chance = list[k][0] * (list[k][2] ? lush : 1);
