@@ -315,6 +315,7 @@ canvas {
 <script src="combat.js"></script>
 <script src="chargen.js"></script>
 <script src="travel.js"></script>
+<script src="leash.js"></script>
 <script src="items.js"></script>
 <script src="errands.js"></script>
 <script src="spots.js"></script>
@@ -333,7 +334,10 @@ const TILE_PX = 16;              // base tile sprite size
 const PX_PER_TILE = TILE_PX * SCALE;  // screen pixels per game tile
 const CHAR_W = 24, CHAR_H = 32; // character sprite frame size
 const MOVE_SPEED = 2.5;         // tiles per second
-const MOVE_RADIUS = 200;        // tiles the joystick can take the character from the GPS position (a tile is about a meter)
+// How far the joystick can take the character from the GPS position is the leash, and leash.js says how
+// long it is at a place: 200 tiles in a crowded, flat one, up to 700 where it is empty or rough.
+const LEASH_CHECK_MS = 1000;    // how often the leash is worked out anew from where the player stands
+const LEASH_EASE = 40;          // tiles a second by which the leash on screen follows it, so that it never jumps
 const SHADE_COLOR = 'rgba(0, 0, 20, 0.45)';  // laid over everything further out than that, which the character cannot reach
 const FOLLOW_START = 1.5;       // tiles from the GPS target before the character starts walking to it
 const FOLLOW_STOP = 0.1;        // tiles from the GPS target at which it stops
@@ -668,15 +672,45 @@ function artFor(c) {
   return creatureArt.byId[c.art] || null;
 }
 
-// The image for a manifest entry, or null if it has not arrived yet
+// The image for a manifest entry, or null if it has not arrived yet. Pictures
+// are fetched one by one as creatures are first seen, so out on a walk one may
+// be slow to come or not come at all. Until it does the creature is drawn as a
+// plain figure (drawStandIn), and a picture that failed is asked for again
+// after CREATURE_RETRY_MS. Before 2026-12-31 a creature without its picture
+// was not drawn at all, and a village could seem empty.
+const CREATURE_RETRY_MS = 5000;
 function creatureImage(entry) {
   const have = creatureImages[entry.file];
   if (have !== undefined) return have;
   creatureImages[entry.file] = null;
   const img = new Image();
   img.onload = () => { creatureImages[entry.file] = img; };
+  img.onerror = () => { setTimeout(() => { if (creatureImages[entry.file] === null) delete creatureImages[entry.file]; }, CREATURE_RETRY_MS); };
   img.src = SPRITE_PATH + entry.file;
   return null;
+}
+
+// A plain figure for a creature whose picture has not arrived: a dark shape
+// with a head on it, w wide and h tall, standing with its feet at (cx, footY)
+// on context c. Anything much wider than tall is a low shape with no head.
+const STAND_IN_COLOR = 'rgba(40, 44, 70, 0.75)', STAND_IN_EDGE = 'rgba(210, 215, 255, 0.55)';
+function drawStandIn(c, cx, footY, w, h) {
+  const upright = h >= w * 1.2;
+  const head = upright ? Math.min(w, h) * 0.24 : 0;
+  const bodyH = h * (upright ? 0.62 : 0.6), bodyW = w * (upright ? 0.5 : 0.8);
+  c.fillStyle = STAND_IN_COLOR;
+  c.strokeStyle = STAND_IN_EDGE;
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.ellipse(cx, footY - bodyH / 2, bodyW / 2, bodyH / 2, 0, 0, Math.PI * 2);
+  c.fill();
+  c.stroke();
+  if (head) {
+    c.beginPath();
+    c.arc(cx, footY - bodyH - head * 0.7, head, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+  }
 }
 
 // ============================================================
@@ -1005,6 +1039,9 @@ let gpsStep = null;       // { m, secs } between the last two raw fixes
 let gpsSteps = [];        // recent raw step distances in meters, for the debug average
 let usingFallback = false; // true while positioned at the test location
 let leashOffset = { x: 0, y: 0 }; // joystick offset from gpsAnchor, in tiles
+let leashRadius = Leash.BASE;     // tiles; how long the leash is now
+let leashWanted = null;           // what it should be where the player stands, or null before that is known
+let leashChecked = 0;             // when that was last worked out
 let following = false;    // true while walking to catch up with the GPS target
 
 // Sites
@@ -3372,10 +3409,14 @@ function closeTrade() {
 // The merchant, standing and facing the player
 function drawTradePortrait() {
   const entry = artFor(tradeUi.merchant), img = entry && creatureImage(entry);
-  if (!img) return;
+  if (!entry) return;
   const f = creatureArt.formats[entry.format], bob = entry.format === 'bob';
   tradeUi.portrait.width = f.frameWidth;
   tradeUi.portrait.height = f.frameHeight;
+  if (!img) {   // the plain figure, until the picture arrives
+    drawStandIn(tradeUi.portrait.getContext('2d'), f.frameWidth / 2, f.frameHeight - 1, f.frameWidth * 0.8, f.frameHeight * 0.85);
+    return;
+  }
   tradeUi.portrait.getContext('2d').drawImage(img, bob ? 0 : f.frameWidth, bob ? 0 : FRONT_ROW * f.frameHeight,
     f.frameWidth, f.frameHeight, 0, 0, f.frameWidth, f.frameHeight);
 }
@@ -3739,9 +3780,26 @@ window.addEventListener('keydown', e => { if (e.code === 'Escape') closePile(); 
 // ============================================================
 // UPDATE
 // ============================================================
+// Keep the leash as long as leash.js says it is where the player stands. It
+// eases to a new length; the first one is taken at once. A character left
+// outside a leash that has shrunk is brought back to its edge.
+function updateLeash(dt, now) {
+  if (leashWanted === null || now - leashChecked >= LEASH_CHECK_MS) {
+    const first = leashWanted === null;
+    leashWanted = Leash.at(lookupWorld, Math.floor(gpsAnchor.x), Math.floor(gpsAnchor.y));
+    leashChecked = now;
+    if (first) leashRadius = leashWanted;
+  }
+  const gap = leashWanted - leashRadius;
+  leashRadius += Math.sign(gap) * Math.min(Math.abs(gap), LEASH_EASE * dt);
+  const out = Math.hypot(leashOffset.x, leashOffset.y);
+  if (out > leashRadius) leashOffset = { x: leashOffset.x * leashRadius / out, y: leashOffset.y * leashRadius / out };
+}
+
 function update(dt) {
   if (!charPos || !gpsAnchor) return;
   runPending(performance.now());
+  updateLeash(dt, performance.now());
 
   const input = getInputVec();
   const inputActive = (input.x !== 0 || input.y !== 0);
@@ -3760,10 +3818,12 @@ function update(dt) {
   let faceX = 0, faceY = 0;
 
   if (inputActive) {
-    // Joystick / keyboard: step away from the GPS position, within the leash radius
+    // Joystick / keyboard: step away from the GPS position, within the leash radius.
+    // Far out on a long leash the character goes faster (see leash.js).
+    const speed = MOVE_SPEED * Leash.pace(Math.hypot(charPos.x - gpsAnchor.x, charPos.y - gpsAnchor.y));
     charPos = clampToRadius(
-      { x: charPos.x + input.x * MOVE_SPEED * dt, y: charPos.y + input.y * MOVE_SPEED * dt },
-      gpsAnchor, MOVE_RADIUS
+      { x: charPos.x + input.x * speed * dt, y: charPos.y + input.y * speed * dt },
+      gpsAnchor, leashRadius
     );
     leashOffset = { x: charPos.x - gpsAnchor.x, y: charPos.y - gpsAnchor.y };
     following = false;
@@ -4090,6 +4150,10 @@ function drawMeeting(vw, vh) {
     const pw = f.frameWidth * k, ph = f.frameHeight * k;
     ctx.drawImage(img, bob ? 0 : f.frameWidth, bob ? 0 : 2 * f.frameHeight, f.frameWidth, f.frameHeight,
       x + 8 + Math.round((boxW - pw) / 2), y + 8 + boxH - ph, pw, ph);
+  } else if (entry) {
+    const f = creatureArt.formats[entry.format];
+    const k = Math.min(boxW / f.frameWidth, boxH / f.frameHeight);
+    drawStandIn(ctx, x + 8 + boxW / 2, y + 8 + boxH - 2, f.frameWidth * k * 0.8, f.frameHeight * k * 0.85);
   }
 
   if (meeting.fight) {
@@ -4527,7 +4591,7 @@ function render() {
   const leash = gpsAnchor && {
     x: (gpsAnchor.x - cameraPos.x) * PX_PER_TILE + vw / 2,
     y: (cameraPos.y - gpsAnchor.y) * PX_PER_TILE + vh / 2,
-    r: MOVE_RADIUS * PX_PER_TILE,
+    r: leashRadius * PX_PER_TILE,
   };
   if (leash) {
     ctx.beginPath();
@@ -4595,7 +4659,7 @@ function render() {
     for (const view of creatureViews) {
       const entry = artFor(view.c);
       const img = entry && creatureImage(entry);
-      if (img) actors.push({ y: view.pos.y, view, entry, img });
+      if (entry) actors.push({ y: view.pos.y, view, entry, img });   // img is null until the picture arrives
     }
   }
   actors.sort((a, b) => b.y - a.y);
@@ -4624,9 +4688,15 @@ function render() {
       }
       if (view.out) ctx.globalAlpha = FADED_ALPHA;
       const dart = lungeOf(view.c.id, fxNow);
-      drawCreature(view.c, view.pos, a.entry, a.img,
-        foot.x + (dart ? dart.x * PX_PER_TILE : 0), foot.y - (dart ? dart.y * PX_PER_TILE : 0), nowMs,
-        dart, flashing(view.c.id, fxNow));
+      if (a.img) {
+        drawCreature(view.c, view.pos, a.entry, a.img,
+          foot.x + (dart ? dart.x * PX_PER_TILE : 0), foot.y - (dart ? dart.y * PX_PER_TILE : 0), nowMs,
+          dart, flashing(view.c.id, fxNow));
+      } else {
+        const f = creatureArt.formats[a.entry.format];
+        drawStandIn(ctx, foot.x + (dart ? dart.x * PX_PER_TILE : 0), foot.y - (dart ? dart.y * PX_PER_TILE : 0),
+          f.frameWidth * SCALE * 0.8, f.frameHeight * SCALE * 0.85);
+      }
       // Over the head, so that it can be told from its neighbors: coins for a
       // merchant, a scroll for a villager who has an errand for the player
       const mark = CreatureGen.canTrade(view.c) ? itemImage('gold')
@@ -4676,6 +4746,7 @@ function render() {
       `Quad: ${tileName(tLat, tLon)} | Tiles: ${Object.keys(binCache).length}<br>` +
       `Creatures near: ${nearbyCreatures.length}<br>` +
       `Hiding places in view: ${spotsInView()}<br>` +
+      `Leash: ${Math.round(leashRadius)} tiles<br>` +
       screenDebugText() + '<br>' +
       gpsDebugText();
   }
