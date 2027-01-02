@@ -227,6 +227,20 @@ canvas {
 #builder-grid button { padding: 3px; background: #151530; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 #builder-grid .swatch { align-self: stretch; height: 8px; border-radius: 2px; }
 #builder-grid button.on { border-color: #fd5; background: #3a3560; }
+#builder-key-row { display: flex; gap: 6px; align-items: center; }
+#builder-key-row label { color: #aaf; font-size: 12px; white-space: nowrap; }
+#builder-key {
+  flex: 1;
+  min-width: 0;
+  font: 16px monospace;   /* 16px keeps phones from zooming in on it */
+  letter-spacing: 2px;
+  padding: 6px 8px;
+  color: #fff;
+  background: #151530;
+  border: 1px solid #558;
+  border-radius: 4px;
+}
+#builder-key-note { color: #889; font-size: 11px; line-height: 1.35; }
 #builder-foot { display: flex; gap: 8px; }
 #builder-foot button { padding: 12px; }
 #builder-cancel[hidden] { display: none; }
@@ -304,6 +318,12 @@ canvas {
     <div id="builder-tabs"></div>
     <div id="builder-chosen"></div>
     <div id="builder-grid"></div>
+    <div id="builder-key-row">
+      <label for="builder-key">Location key</label>
+      <input id="builder-key" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button id="builder-key-new" type="button">New</button>
+    </div>
+    <div id="builder-key-note">Your character is shown a short way from where you really are. The same key moves everyone the same way, so tell yours only to someone playing beside you.</div>
     <div id="builder-foot">
       <button id="builder-cancel" type="button" hidden>Cancel</button>
       <button id="builder-done" type="button">Begin</button>
@@ -316,6 +336,7 @@ canvas {
 <script src="chargen.js"></script>
 <script src="travel.js"></script>
 <script src="leash.js"></script>
+<script src="mask.js"></script>
 <script src="items.js"></script>
 <script src="errands.js"></script>
 <script src="spots.js"></script>
@@ -745,6 +766,7 @@ const builder = {
   grid: document.getElementById('builder-grid'),
   cancel: document.getElementById('builder-cancel'),
   done: document.getElementById('builder-done'),
+  key: document.getElementById('builder-key'),   // the location key (see LOCATION KEY below)
   draft: null,             // the character being made
   sheet: null,             // its walk sheet
   tab: 'body',             // the slot whose choices are shown
@@ -902,6 +924,7 @@ function openBuilder(first) {
   building = true;
   builder.draft = first ? charGen.random(Math.random) : Object.assign({}, character);
   builder.name.value = first ? '' : character.name;
+  builder.key.value = locationKey;
   builder.cancel.hidden = first;
   builder.done.textContent = first ? 'Begin' : 'Done';
   builder.tab = 'body';
@@ -923,6 +946,7 @@ async function closeBuilder(keep) {
     try {
       localStorage.setItem(CHARACTER_KEY, JSON.stringify(character));
     } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+    setLocationKey(builder.key.value);
   }
   builder.el.hidden = true;
   builder.thumbs = [];
@@ -1025,6 +1049,13 @@ builder.cancel.addEventListener('click', () => closeBuilder(false));
 // Typing a name must not steer the character
 builder.name.addEventListener('keydown', e => e.stopPropagation());
 builder.name.addEventListener('keyup', e => e.stopPropagation());
+builder.key.addEventListener('keydown', e => e.stopPropagation());
+builder.key.addEventListener('keyup', e => e.stopPropagation());
+builder.key.addEventListener('input', () => {
+  const kept = Mask.clean(builder.key.value);
+  if (kept !== builder.key.value) builder.key.value = kept;
+});
+document.getElementById('builder-key-new').addEventListener('click', () => { builder.key.value = Mask.random(chance); });
 
 // ============================================================
 // GAME STATE
@@ -1124,6 +1155,74 @@ const ctx = canvas.getContext('2d');
 const debugEl = document.getElementById('debug');
 
 // ============================================================
+// LOCATION KEY
+// A tile is a spot on the real Earth, so the character's position would say
+// exactly where the player is. Every position the device measures is
+// therefore shifted by a fixed step before anything else is done with it
+// (maskOffset, 60 to 150 tiles; mask.js works it out from the player's
+// location key). From there on the shifted spot is "where the player
+// stands": the leash is laid around it, the character walks to it, and it is
+// what would be sent to a server. The real position is not used after
+// onGpsFix(). The key is kept on the device; the player sees and changes it
+// on the character screen, and two players with the same key are shifted
+// alike, so that players who stand together can be shown together (user,
+// 2027-01-01). The test location is nobody's real place and is not shifted.
+// ============================================================
+const LOCATION_KEY = 'geoveris.key';   // localStorage key for the location key
+// A number from 0 up to 1 that cannot be foreseen, where the browser has one
+function chance() {
+  try {
+    return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+  } catch (e) {
+    return Math.random();
+  }
+}
+function saveLocationKey(key) {
+  try {
+    localStorage.setItem(LOCATION_KEY, key);
+  } catch (e) { /* private browsing or storage full: it lasts for this visit only */ }
+}
+// The key kept on this device, or for a new player one made by chance
+function loadLocationKey() {
+  let key = '';
+  try {
+    key = Mask.clean(localStorage.getItem(LOCATION_KEY));
+  } catch (e) { /* no storage: a new key each visit */ }
+  if (!key) {
+    key = Mask.random(chance);
+    saveLocationKey(key);
+  }
+  return key;
+}
+let locationKey = loadLocationKey();
+let maskOffset = Mask.offsetOf(locationKey);   // { x, y } in tiles, added to every GPS position
+
+// Take a new location key, as typed on the character screen. Nothing typed is
+// a new key made by chance: there is no playing without a shift. Everything
+// that hangs on the GPS position moves with the change of shift, the
+// character and the view included, so the character keeps its place on its leash.
+function setLocationKey(text) {
+  const key = Mask.clean(text) || Mask.random(chance);
+  if (key === locationKey) return;
+  const to = Mask.offsetOf(key), dx = to.x - maskOffset.x, dy = to.y - maskOffset.y;
+  locationKey = key;
+  maskOffset = to;
+  saveLocationKey(key);
+  if (usingFallback || !gpsAnchor) return;
+  for (const f of gpsFixes) { f.x += dx; f.y += dy; }
+  gpsAnchor = { x: gpsAnchor.x + dx, y: gpsAnchor.y + dy };
+  if (charPos) charPos = { x: charPos.x + dx, y: charPos.y + dy };
+  if (cameraPos) cameraPos = { x: cameraPos.x + dx, y: cameraPos.y + dy };
+}
+
+// Text for the location key's line of the debug box
+function keyDebugText() {
+  if (usingFallback || gpsAccuracy === null) return `Key ${locationKey}: no shift here`;
+  const x = maskOffset.x, y = maskOffset.y;
+  return `Key ${locationKey}: ${Math.abs(x)} ${x < 0 ? 'W' : 'E'}, ${Math.abs(y)} ${y < 0 ? 'S' : 'N'}`;
+}
+
+// ============================================================
 // GPS
 // ============================================================
 function gpsToWorld(lat, lon) {
@@ -1140,7 +1239,10 @@ function preloadAround(lat, lon) {
 // 1/accuracy^2, so a precise fix counts for much more than a vague one,
 // and by age, so the average does not trail far behind a walking player.
 function onGpsFix(lat, lon, accuracy, speed) {
-  const w = gpsToWorld(lat, lon);
+  // Shifted at once (see LOCATION KEY): nothing below this line has the real position but the
+  // step counter, which only measures how far apart two fixes are
+  const real = gpsToWorld(lat, lon);
+  const w = { x: real.x + maskOffset.x, y: real.y + maskOffset.y };
   const now = Date.now();
 
   // The speed the device reports (used below to detect standing still), and for
@@ -1181,8 +1283,8 @@ function onGpsFix(lat, lon, accuracy, speed) {
   // no speed never hold.
   gpsHolding = false;
   if (!firstRealFix && gpsSpeed !== null && gpsSpeed < GPS_STILL_SPEED) {
-    const mNorth = (lat - gpsAnchor.y / GEO_SCALE) * M_PER_DEG_LAT;
-    const mEast = (lon - gpsAnchor.x / GEO_SCALE) * M_PER_DEG_LAT * Math.cos(lat * Math.PI / 180);
+    const mNorth = (w.y - gpsAnchor.y) / GEO_SCALE * M_PER_DEG_LAT;
+    const mEast = (w.x - gpsAnchor.x) / GEO_SCALE * M_PER_DEG_LAT * Math.cos(lat * Math.PI / 180);
     gpsHolding = Math.hypot(mNorth, mEast) <= acc;
   }
   if (!gpsHolding) gpsAnchor = { x: sumX / sumW, y: sumY / sumW };
@@ -1194,7 +1296,7 @@ function onGpsFix(lat, lon, accuracy, speed) {
     charPos = { ...gpsAnchor };
     cameraPos = { ...gpsAnchor };
   }
-  if (firstRealFix) preloadAround(lat, lon);
+  if (firstRealFix) preloadAround(w.y / GEO_SCALE, w.x / GEO_SCALE);
 }
 
 // Text for the GPS lines of the debug box
@@ -4747,6 +4849,7 @@ function render() {
       `Creatures near: ${nearbyCreatures.length}<br>` +
       `Hiding places in view: ${spotsInView()}<br>` +
       `Leash: ${Math.round(leashRadius)} tiles<br>` +
+      keyDebugText() + '<br>' +
       screenDebugText() + '<br>' +
       gpsDebugText();
   }
